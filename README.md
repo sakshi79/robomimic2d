@@ -131,11 +131,11 @@ wandb login
 python -m scripts.zarr_to_robomimic -i data/lift.zarr -o data/lift2d.hdf5
 python -m robomimic.scripts.split_train_val --dataset data/lift2d.hdf5 --ratio 0.1
 
-# 2. Generate configs (4 policies × {low_dim, image})
+# 2. Generate configs (each policy × {low_dim, image} × training seeds 1, 2, 3)
 python -m scripts.make_configs --dataset data/lift2d.hdf5 --out configs/lift2d --output-dir runs/lift2d
 
 # 3. Train
-python -m robomimic.scripts.train --config configs/lift2d/diffusion_policy_image.json
+python -m robomimic.scripts.train --config configs/lift2d/diffusion_policy_image_seed1.json
 
 # 4. Evaluate every checkpoint on 50 held-out seeds and print a summary table
 SDL_VIDEODRIVER=dummy python -m scripts.eval_policy --run runs/lift2d --summary --episodes 50
@@ -149,7 +149,16 @@ Training runs `--num-epochs` × 100 gradient steps (default 300 → 30k steps). 
 
 ### Results
 
-*Coming soon.*
+Success rate (%) on 50 held-out seeds, mean ± std over training seeds 1, 2 and 3. Each run trains for 300 epochs (30k gradient steps) and is evaluated every 25 epochs. *Best* is each seed's best checkpoint; *last* is epoch 300.
+
+| Policy | Low-dim best | Low-dim last | Image best | Image last |
+|---|---|---|---|---|
+| Diffusion Policy (U-Net) | 100 ± 0 | 97 ± 1 | 100 ± 0 | 99 ± 1 |
+| BC-RNN (GMM) | 87 ± 7 | 81 ± 6 | 69 ± 5 | 43 ± 14 |
+| BC-Transformer (GMM) | 49 ± 2 | 23 ± 17 | 29 ± 6 | 13 ± 2 |
+| BC (MLP) | 0 ± 0 | 0 ± 0 | 1 ± 1 | 0 ± 0 |
+
+Learning curves, per-checkpoint numbers and rollout videos are on the [project site](https://sakshi79.github.io/robomimic2d-site/).
 
 
 ## Architecture

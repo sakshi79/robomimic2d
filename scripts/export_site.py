@@ -29,8 +29,8 @@ def epoch_of(name):
 
 
 def parse_experiment(name):
-    """lift2d_<algo>_<modality> -> (algo, modality)"""
-    body = name.removeprefix("lift2d_")
+    """lift2d_<algo>_<modality>_seed<N> -> (algo, modality)"""
+    body = re.sub(r"_seed\d+$", "", name.removeprefix("lift2d_"))
     for modality in ("low_dim", "image"):
         if body.endswith("_" + modality):
             return body[: -len(modality) - 1], modality
@@ -39,7 +39,7 @@ def parse_experiment(name):
 
 def export_results(runs_root, max_epoch=None):
     runs = []
-    for path in sorted(glob.glob(os.path.join(runs_root, "*", "*", "eval.json"))):
+    for path in sorted(glob.glob(os.path.join(runs_root, "*_seed*", "*", "eval.json"))):   # skip pre-seed runs
         run_dir = os.path.dirname(path)
         experiment = os.path.basename(os.path.dirname(run_dir))
         algo, modality = parse_experiment(experiment)
@@ -141,8 +141,9 @@ def record_rollout(ckpt, seed, out_path, fps=10):
 @click.option("--rollouts", is_flag=True, help="record rollout videos for each image run's last checkpoint")
 @click.option("--seed", "seeds", default=[100_000], type=int, multiple=True, show_default=True,
               help="eval seed(s) for rollout videos; repeat the flag for several")
+@click.option("--rollout-train-seed", default=1, type=int, show_default=True, help="training seed whose runs get rollout videos")
 @click.option("--max-epoch", default=None, type=int, help="only report checkpoints up to this epoch")
-def main(runs_root, dataset, site_dir, rollouts, seeds, max_epoch):
+def main(runs_root, dataset, site_dir, rollouts, seeds, rollout_train_seed, max_epoch):
     data_dir, assets_dir = os.path.join(site_dir, "data"), os.path.join(site_dir, "assets")
     os.makedirs(data_dir, exist_ok=True)
     os.makedirs(assets_dir, exist_ok=True)
@@ -154,13 +155,16 @@ def main(runs_root, dataset, site_dir, rollouts, seeds, max_epoch):
 
     if rollouts:
         for run in results["runs"]:
+            if run["modality"] != "image" or run["train_seed"] != rollout_train_seed:
+                continue
             run_dir = os.path.join(runs_root, run["experiment"], run["timestamp"])
             ckpt = os.path.join(run_dir, "models", f"model_epoch_{run['epochs'][-1]}.pth")
             for seed in seeds:
                 fname = f"rollout_{run['experiment']}_seed{seed}.mp4"
                 r = record_rollout(ckpt, seed, os.path.join(assets_dir, fname))
                 results["rollouts"].append({"experiment": run["experiment"], "name": run["name"], "modality": run["modality"],
-                                            "epoch": run["epochs"][-1], "seed": seed, "src": f"assets/{fname}", **r})
+                                            "train_seed": run["train_seed"], "epoch": run["epochs"][-1], "seed": seed,
+                                            "src": f"assets/{fname}", **r})
                 print(f"{fname}: success={r['success']} steps={r['steps']}")
 
     with open(os.path.join(data_dir, "results.json"), "w") as f:
