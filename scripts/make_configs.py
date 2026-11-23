@@ -8,7 +8,9 @@ import os
 import click
 from robomimic.config import config_factory
 
-ALGOS = ["bc", "bc_rnn", "bc_transformer", "diffusion_policy"]
+from scripts.sync_wandb import PROJECT
+
+ALGOS = ["bc", "bc_gmm", "bc_vae", "bc_rnn", "bc_transformer", "diffusion_policy"]
 MODALITIES = ["low_dim", "image"]
 
 # robomimic paper image settings (ResNet-18 + spatial softmax); crop 96 -> 84 (~88%, paper uses 84 -> 76)
@@ -22,20 +24,23 @@ RGB_CORE_KWARGS = {
 CROP = 84
 
 
-def make_config(algo, modality, dataset, output_dir, num_epochs):
+def make_config(algo, modality, dataset, output_dir, num_epochs, seed):
     config = config_factory("diffusion_policy" if algo == "diffusion_policy" else "bc")
     with config.values_unlocked():
-        config.experiment.name = f"lift2d_{algo}_{modality}"
-        config.experiment.validate = True
+        config.experiment.name = f"lift2d_{algo}_{modality}_seed{seed}"
+        config.train.seed = seed
+        config.experiment.validate = False             # val loss is unused (checkpoints are picked by eval success),
+                                                       # and robomimic can't validate with obs normalization
         config.experiment.rollout.enabled = False      # robomimic's EnvGym is old-gym; we evaluate separately
         config.experiment.save.enabled = True
         config.experiment.save.every_n_epochs = 25
         config.experiment.save.on_best_rollout_success_rate = False
+        config.experiment.logging.log_wandb = True     # training curves; eval_policy.py adds test/* to the same run
+        config.experiment.logging.wandb_proj_name = PROJECT
 
         config.train.data = [{"path": os.path.abspath(dataset)}]
         config.train.output_dir = os.path.abspath(output_dir)
         config.train.hdf5_filter_key = "train"
-        config.train.hdf5_validation_filter_key = "valid"
         config.train.action_config = {"actions": {"normalization": "min_max"}}  # pixel actions -> [-1, 1]
         config.train.num_epochs = num_epochs           # 1 epoch = experiment.epoch_every_n_steps (100) grad steps
 
@@ -43,6 +48,7 @@ def make_config(algo, modality, dataset, output_dir, num_epochs):
         if modality == "low_dim":
             obs.low_dim = ["agent_pos", "block_pose", "gripper"]
             obs.rgb = []
+            config.train.hdf5_normalize_obs = True     # pixel-scale positions -> zero mean, unit std (stats saved in ckpt)
         else:
             obs.low_dim = ["agent_pos", "gripper"]
             obs.rgb = ["image"]
@@ -52,7 +58,11 @@ def make_config(algo, modality, dataset, output_dir, num_epochs):
                 "crop_height": CROP, "crop_width": CROP, "num_crops": 1, "pos_enc": False}
             config.train.num_data_workers = 2
 
-        if algo == "bc_rnn":
+        if algo == "bc_gmm":
+            config.algo.gmm.enabled = True             # MLP actor with a 5-mode Gaussian mixture head
+        elif algo == "bc_vae":
+            config.algo.vae.enabled = True             # conditional VAE over actions (robomimic defaults, latent 14)
+        elif algo == "bc_rnn":
             config.algo.rnn.enabled = True
             config.algo.rnn.horizon = 10
             config.algo.rnn.hidden_dim = 400 if modality == "low_dim" else 1000
@@ -77,13 +87,17 @@ def make_config(algo, modality, dataset, output_dir, num_epochs):
 @click.option("--out", "out_dir", default="configs/lift2d", show_default=True)
 @click.option("--output-dir", default="runs/lift2d", show_default=True, help="where robomimic writes logs/checkpoints")
 @click.option("--num-epochs", default=300, type=int, show_default=True)
-def main(dataset, out_dir, output_dir, num_epochs):
+@click.option("--algos", default=",".join(ALGOS), show_default=True, help="comma-separated subset of policies")
+@click.option("--seeds", default="1,2,3", show_default=True, help="comma-separated training seeds")
+def main(dataset, out_dir, output_dir, num_epochs, algos, seeds):
     os.makedirs(out_dir, exist_ok=True)
-    for algo in ALGOS:
-        for modality in MODALITIES:
-            path = os.path.join(out_dir, f"{algo}_{modality}.json")
-            make_config(algo, modality, dataset, output_dir, num_epochs).dump(path)
-            print("wrote", path)
+    for seed in [int(s) for s in seeds.split(",")]:
+        for algo in algos.split(","):
+            assert algo in ALGOS, f"unknown policy {algo}; choose from {ALGOS}"
+            for modality in MODALITIES:
+                path = os.path.join(out_dir, f"{algo}_{modality}_seed{seed}.json")
+                make_config(algo, modality, dataset, output_dir, num_epochs, seed).dump(path)
+                print("wrote", path)
 
 
 if __name__ == "__main__":

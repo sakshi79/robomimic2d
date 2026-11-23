@@ -120,7 +120,8 @@ Policies are trained with [robomimic](https://robomimic.github.io/) v0.5.0 and e
 ### Setup
 
 ```bash
-pip install "robomimic @ git+https://github.com/ARISE-Initiative/robomimic@v0.5.0" h5py
+pip install "robomimic @ git+https://github.com/ARISE-Initiative/robomimic@v0.5.0" h5py wandb
+wandb login
 ```
 
 ### Pipeline
@@ -143,6 +144,8 @@ SDL_VIDEODRIVER=dummy python -m scripts.eval_policy --run runs/lift2d --summary 
 Training runs `--num-epochs` × 100 gradient steps (default 300 → 30k steps). robomimic's built-in rollouts are disabled, so `scripts/eval_policy.py` evaluates checkpoints in the Gymnasium env instead.
 
 **Evaluation protocol:** evaluation seeds start at 100000, so they never overlap the demo layouts (seeds 0…N−1). An episode succeeds when `terminated` is True, meaning the block was held lifted for `success_hold_steps`; it fails when truncated at `max_episode_steps`. We report the best success rate across checkpoints and the success rate at the final checkpoint. Per-checkpoint results are saved to `eval.json` in each run directory. Add `--render` to watch rollouts.
+
+**Logging:** as in Diffusion Policy, each run logs to one wandb run (project `robomimic2d`, grouped across seeds): robomimic logs training curves, and `eval_policy.py` adds `test/mean_score` per checkpoint plus rollout videos. The same metrics go offline to `logs.json.txt` (one JSON object per epoch) and `videos/` in the run directory. Runs trained without wandb can be backfilled from their TensorBoard logs with `python -m scripts.sync_wandb --run runs/lift2d`.
 
 ### Results
 
