@@ -46,7 +46,7 @@ The reward structure matches [RoboMimic's Lift task](https://robomimic.github.io
 - Grasp state machine: both fingers must stall against the block with grip closed → `grasped=True`. Grasp breaks on release
 - Coefficients, solver parameters and constraints tuned for realistic contact behavior
 
-All physics parameters are exposed via `Lift2DConfig`. This enables user to modify gravity, friction, block mass, gripper geometry, control frequency, etc. as per your use case.
+All physics parameters are exposed via `Lift2DConfig`. You can change gravity, friction, block mass, gripper geometry, control frequency and more to suit your experiment.
 
 ## Quick Start
 
@@ -226,7 +226,7 @@ MIT
 ## Citation
 
 ```bibtex
-@software{bhatia2025robomimic2d,
+@software{bhatia2026robomimic2d,
   author = {Bhatia, Sakshi},
   title = {RoboMimic2D: Lightweight 2D Manipulation Benchmarks for Policy Learning},
   year = {2026},
