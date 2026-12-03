@@ -18,12 +18,13 @@ class Lift2DConfig:
     damping: float = 0.995
     solver_iterations: int = 25     # stiffer contact solve → less jitter
 
-    # gripper
+    # gripper - dynamic bodies that ignore gravity (as if carried by an arm)
     finger_length: float = 60.0
     finger_width: float = 14.0
     finger_gap_max: float = 42.0
     finger_gap_min: float = 8.0
-    finger_mass: float = 0.5
+    gripper_mass: float = 1.0
+    finger_mass: float = 0.1  # light, so the jaw motor (max_grip_force) can keep fingers up with the base
 
     # block
     block_size: float = 36.0
@@ -33,9 +34,10 @@ class Lift2DConfig:
     finger_friction: float = 1.8
     block_friction:  float = 1.5
 
-    # grasp — force is COMPUTED from physics (see __post_init__), not hand-tuned
+    # grasp — forces are COMPUTED from physics (see __post_init__), not hand-tuned
     grip_close_threshold: float = 0.3
     grip_safety_factor:   float = 2.5   # margin over the minimum holding force
+    grasp_slip_dist: float = 4.0    # grasp breaks when block drifts this far from where it was grasped
 
     # task success: reward = 1 when block is lifted ≥ lift_threshold above floor rest
     # Matches robomimic Lift (0.04 m); our units are ~cm, so 4.0.
@@ -46,22 +48,31 @@ class Lift2DConfig:
     # control params
     sim_hz: int = 100
     control_hz: int = 10
-    k_p: float = 180.0
-    k_v: float = 30.0
-    base_margin: float = 35.0
+    # k_p: float = 180.0
+    # k_v: float = 30.0
+    # base_margin: float = 35.0
 
-    # Finger (jaw) motor: velocity-controlled, force-limited.
+    # Finger (jaw) motor: speed-limited, force-limited.
     # max_grip_force (COMPUTED in __post_init__) = per-jaw normal force N = S·m·g/(2μ).
     jaw_speed: float = 200.0   # commanded open/close speed (px/s); impact knob — keep modest
-    k_motor:   float = 10.0    # velocity-servo gain (only needs k_motor·jaw_speed ≫ N)
+    # k_motor:   float = 10.0    # velocity-servo gain (only needs k_motor·jaw_speed ≫ N)
 
-    # base motion
+    # base motion: a joint pulls the base toward the target, capped in speed and force
+    # max_drive_force (COMPUTED) = S·m·g — also the most the gripper can press on anything.
     max_base_speed: float = 200.0 # a speed cap ensures solver gets enough time to solve constraints
+    
     # prevents issues like tunneling effect
+    drive_safety_factor: float = 5.0 # drive force in block weights; above ~5.5 a fast carry outruns the grasp and the fingers
+    base_correction: float = 0.2 # fraction of the base's position error corrected per substep
+
 
     def __post_init__(self):
         # Hold the block by friction on BOTH faces: 2·μ·F ≥ m·g
         #   → F = S · m·g / (2μ),  μ = μ_finger · μ_block (pymunk product rule)
         mu = self.finger_friction * self.block_friction
         self.max_grip_force = self.grip_safety_factor * self.block_mass * self.gravity / (2.0 * mu)
+        # Grasp joint may transmit at most the friction budget 2·μ·F before block slips.
+        self.max_grasp_force = 2.0 * mu * self.max_grip_force
+        self.max_drive_force = self.drive_safety_factor * self.block_mass * self.gravity
+
 

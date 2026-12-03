@@ -36,7 +36,12 @@ The reward structure matches [RoboMimic's Lift task](https://robomimic.github.io
 
 **Physics:**
 - Rigid-body dynamics via [Pymunk](http://www.pymunk.org/) (Chipmunk2D) with tuned solver iterations for stiff contact
-- Parallel-jaw gripper modeled with kinematic fingers, velocity-motor drive, and force limits
+
+- Parallel-jaw gripper: dynamic base pulled toward the target by a force-limited joint, dynamic fingers on rails driven by a force-limited jaw motor. 
+
+- Contact-based grasp: Both fingers pressing the block side-on and stalled → a grasp joint capped at the friction budget (2μF) holds it. Grasp breaks on release or slip
+
+
 - **Grip force is computed as:** `F = safety_factor × m×g / (2μ)`, where μ = finger_friction × block_friction (Pymunk's product rule). The gripper can only hold the block if friction forces balance gravity
 - Grasp state machine: both fingers must stall against the block with grip closed → `grasped=True`. Grasp breaks on release
 - Coefficients, solver parameters and constraints tuned for realistic contact behavior
@@ -122,6 +127,7 @@ Policies are trained with [robomimic](https://robomimic.github.io/) v0.5.0 and e
 ```bash
 pip install "robomimic @ git+https://github.com/ARISE-Initiative/robomimic@v0.5.0" h5py wandb
 wandb login
+python -m robomimic.scripts.setup_macros   # then set WANDB_ENTITY in robomimic/macros_private.py
 ```
 
 ### Pipeline
@@ -169,7 +175,7 @@ envs2d/
 ├── lift2d/
 │   ├── env.py          # Lift2DEnv (gymnasium.Env) — step, reset, obs, reward
 │   ├── physics.py      # Pymunk space, walls, block, contact counting
-│   ├── gripper.py      # Parallel-jaw gripper: kinematic base, finger motor, grasp state machine
+│   ├── gripper.py      # Parallel-jaw gripper: force-limited dynamic base, jaw motors, contact-based grasp
 │   ├── config.py       # Lift2DConfig — all tunable physics/rendering/control params
 │   ├── render.py       # Pygame renderer (human + rgb_array modes)
 │   ├── teleop.py       # Mouse/keyboard teleoperation controller

@@ -98,10 +98,10 @@ class Lift2DEnv(gym.Env):
             self.latest_action = np.asarray(action, dtype=np.float32).copy()
             tx, ty = float(action[0]), float(action[1])
             self.gripper.set_grip(np.clip(action[2], -1.0, 1.0))
+            self.gripper.drive_base((tx, ty))
+            self.gripper.drive_fingers()
             for _ in range(n_steps):
-                self.gripper.drive_base((tx, ty), dt)
-                self.gripper.drive_fingers(dt, self.block)
-                self.gripper.update_grasp(self.block, dt)
+                self.gripper.update_grasp(self.block_shape)
                 self.space.step(dt)
             
 

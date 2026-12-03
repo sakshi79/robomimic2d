@@ -32,7 +32,9 @@ class Renderer:
         canvas = pygame.Surface((ws, ws))
         canvas.fill((24, 24, 30))
         self.screen = canvas
-        space.debug_draw(DrawOptions(canvas))
+        options = DrawOptions(canvas)
+        options.flags = DrawOptions.DRAW_SHAPES   # skip joints and contact points
+        space.debug_draw(options)
         lp, rp, bp = _pg(gripper.left.position), _pg(gripper.right.position), _pg(gripper.base.position)
         mid = ((lp[0]+rp[0])//2, (lp[1]+rp[1])//2)
         pygame.draw.line(canvas, (100, 120, 160), lp, rp, 3)
