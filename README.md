@@ -4,7 +4,7 @@ A lightweight 2D simulation benchmark for robot manipulation research, built on 
 
 RoboMimic2D provides fast-iteration 2D environments that mirror the task structure of [RoboMimic](https://robomimic.github.io/) — without the overhead of full 3D physics simulators. Built with **Pymunk** for rigid-body physics and **Pygame** for rendering, it enables rapid prototyping and evaluation of manipulation policy architectures (imitation learning, diffusion policies, reinforcement learning) in seconds rather than hours.
 
-> **Status:** Active development. Policy learning baselines and pip-installable package coming soon.
+> **Status:** Active development. More tasks and pip-installable package coming soon.
 
 <p align="center">
   <img src="assets/lift2d_demo.gif" width="400" alt="Lift2D environment demo"/>
@@ -197,7 +197,7 @@ scripts/
 - [x] Zarr replay buffer for demonstration recording
 - [x] Gymnasium-compatible API
 - [x] Policy benchmark pipeline via robomimic (BC, BC-RNN, BC-Transformer, Diffusion Policy)
-- [ ] Benchmark results
+- [x] Benchmark results
 - [ ] Push2D, Stack2D, PickPlace2D environments
 - [ ] pip-installable package (`pip install robomimic2d`)
 - [ ] Domain randomization (object size, mass, friction)
