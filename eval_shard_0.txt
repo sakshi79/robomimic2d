@@ -1,0 +1,3 @@
+runs/lift2d_v2/lift2d_bc_image_seed1/20261202223709/
+runs/lift2d_v2/lift2d_bc_rnn_image_seed3/20261203031250/
+runs/lift2d_v2/lift2d_bc_transformer_low_dim_seed2/20261203111039/

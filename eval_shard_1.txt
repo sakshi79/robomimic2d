@@ -1,0 +1,4 @@
+runs/lift2d_v2/lift2d_diffusion_policy_image_seed1/20261202203941/
+runs/lift2d_v2/lift2d_bc_image_seed2/20261202230656/
+runs/lift2d_v2/lift2d_bc_rnn_low_dim_seed1/20261203044820/
+runs/lift2d_v2/lift2d_bc_transformer_low_dim_seed3/20261203113440/

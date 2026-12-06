@@ -117,6 +117,8 @@ Policies are trained with [robomimic](https://robomimic.github.io/) v0.5.0 and e
 | BC (MLP) | ✓ | ✓ |
 | BC-RNN (GMM) | ✓ | ✓ |
 | BC-Transformer (GMM) | ✓ | ✓ |
+| BC-GMM | ✓ | ✓ |
+| BC-VAE | ✓ | ✓ |
 | Diffusion Policy (U-Net) | ✓ | ✓ |
 
 **Observations:** low-dim uses `agent_pos` (2), `block_pose` (3) and `gripper` (1, finger gap). Image uses `image` (96×96 RGB, random-cropped to 84×84, ResNet-18 + spatial softmax), `agent_pos` and `gripper`.
@@ -159,10 +161,13 @@ Success rate (%) on 50 held-out seeds, mean ± std over training seeds 1, 2 and 
 
 | Policy | Low-dim best | Low-dim last | Image best | Image last |
 |---|---|---|---|---|
-| Diffusion Policy (U-Net) | 100 ± 0 | 97 ± 1 | 100 ± 0 | 99 ± 1 |
-| BC-RNN (GMM) | 87 ± 7 | 81 ± 6 | 69 ± 5 | 43 ± 14 |
-| BC-Transformer (GMM) | 49 ± 2 | 23 ± 17 | 29 ± 6 | 13 ± 2 |
-| BC (MLP) | 0 ± 0 | 0 ± 0 | 1 ± 1 | 0 ± 0 |
+| Diffusion Policy (U-Net) | 95 ± 2 | 92 ± 2 | 100 ± 0 | 100 ± 0 |
+| BC-RNN (GMM) | 75 ± 11 | 53 ± 15 | 86 ± 2 | 50 ± 34 |
+| BC-Transformer (GMM) | 71 ± 12 | 46 ± 10 | 30 ± 16 | 17 ± 12 |
+| BC-GMM | 29 ± 16 | 2 ± 2 | 1 ± 1 | 1 ± 1 |
+| BC-VAE | 1 ± 1 | 0 ± 0 | 0 ± 0 | 0 ± 0 |
+| BC (MLP) | 1 ± 1 | 1 ± 1 | 0 ± 0 | 0 ± 0 |
+
 
 Learning curves, per-checkpoint numbers and rollout videos are on the [project site](https://sakshi79.github.io/robomimic2d-site/).
 
