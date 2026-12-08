@@ -49,6 +49,8 @@ def rollout(policy, env, seed, frame_stack, obs_keys, render, video_path=None):
     while True:
         ob = history[0] if frame_stack == 1 else {k: np.stack([h[k] for h in history]) for k in history[0]}
         act = policy(ob=ob)
+        act = act.copy()
+        act[:2] *= env.unwrapped.cfg.px_per_m    # meters → px
         obs, reward, terminated, truncated, info = env.step(act)
         if render:
             env.render_frame("human")

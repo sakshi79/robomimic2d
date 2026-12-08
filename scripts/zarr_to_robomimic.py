@@ -45,7 +45,9 @@ def main(zarr_path, hdf5_path):
 
             g = data.create_group(f"demo_{i}")
             g.attrs["num_samples"] = T
-            g.create_dataset("actions", data=ep["action"].astype(np.float32))
+            actions = ep["action"].astype(np.float32)
+            actions[:, :2] /= cfg.px_per_m        # px → meters
+            g.create_dataset("actions", data=actions)
             g.create_dataset("rewards", data=lifted_next.astype(np.float32))
             g.create_dataset("dones", data=dones)
             for name, group in (("obs", obs), ("next_obs", next_obs)):

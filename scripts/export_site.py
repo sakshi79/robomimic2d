@@ -19,6 +19,8 @@ ALGO_NAMES = {
     "diffusion_policy": "Diffusion Policy (U-Net)",
     "bc_rnn": "BC-RNN (GMM)",
     "bc_transformer": "BC-Transformer (GMM)",
+    "bc_gmm": "BC-GMM",
+    "bc_vae": "BC-VAE",
     "bc": "BC (MLP)",
 }
 

@@ -11,6 +11,7 @@ class Lift2DConfig:
     window_size: int = 512
     render_size: int = 96
     render_action: bool = True
+    workspace_m: float = 5.12   # physical workspace size in meters (1 px = 1 cm at 512 px)
 
     # arena
     wall_thickness: float = 3.0
@@ -48,14 +49,12 @@ class Lift2DConfig:
     # control params
     sim_hz: int = 100
     control_hz: int = 10
-    # k_p: float = 180.0
-    # k_v: float = 30.0
-    # base_margin: float = 35.0
+   
 
     # Finger (jaw) motor: speed-limited, force-limited.
     # max_grip_force (COMPUTED in __post_init__) = per-jaw normal force N = S·m·g/(2μ).
     jaw_speed: float = 200.0   # commanded open/close speed (px/s); impact knob — keep modest
-    # k_motor:   float = 10.0    # velocity-servo gain (only needs k_motor·jaw_speed ≫ N)
+    
 
     # base motion: a joint pulls the base toward the target, capped in speed and force
     # max_drive_force (COMPUTED) = S·m·g — also the most the gripper can press on anything.
@@ -74,5 +73,6 @@ class Lift2DConfig:
         # Grasp joint may transmit at most the friction budget 2·μ·F before block slips.
         self.max_grasp_force = 2.0 * mu * self.max_grip_force
         self.max_drive_force = self.drive_safety_factor * self.block_mass * self.gravity
+        self.px_per_m = self.window_size / self.workspace_m  # 100 px/m at defaults
 
 

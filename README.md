@@ -122,6 +122,7 @@ Policies are trained with [robomimic](https://robomimic.github.io/) v0.5.0 and e
 | Diffusion Policy (U-Net) | ✓ | ✓ |
 
 **Observations:** low-dim uses `agent_pos` (2), `block_pose` (3) and `gripper` (1, finger gap). Image uses `image` (96×96 RGB, random-cropped to 84×84, ResNet-18 + spatial softmax), `agent_pos` and `gripper`.
+
 **Actions:** pixel-space targets, min-max normalized to [-1, 1] by robomimic and unnormalized at rollout time.
 
 ### Setup
