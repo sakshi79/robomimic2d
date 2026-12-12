@@ -18,7 +18,8 @@ class Renderer:
         self.cfg = cfg
         pygame.init()
         pygame.display.init()
-        self.window = pygame.display.set_mode((cfg.window_size, cfg.window_size))
+        self.window = None
+        # pygame.display.set_mode((cfg.window_size, cfg.window_size))
         pygame.display.set_caption("2D Lift Env")
         self.clock = None
         self.screen = None
@@ -26,7 +27,9 @@ class Renderer:
     def render(self, space, gripper, mode: str = "rgb_array") -> np.ndarray:
         cfg = self.cfg 
         ws = cfg.window_size 
-        if self.clock is None and mode == "human":
+        if mode == "human" and self.window is None:
+            self.window = pygame.display.set_mode((ws,ws))
+            pygame.display.set_caption("2D Lift Env")
             self.clock = pygame.time.Clock()
         
         canvas = pygame.Surface((ws, ws))
