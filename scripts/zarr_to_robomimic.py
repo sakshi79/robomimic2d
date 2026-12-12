@@ -16,6 +16,15 @@ from envs2d.lift2d.config import Lift2DConfig
 from envs2d.lift2d.robomimic_io import to_robomimic_obs, to_policy_action
 
 
+# Replay tolerance per state value (layout: Gripper.get_state, then the block). Pymunk can't restore its
+# contact cache, so while the block is squeezed a replayed step differs from the recording by up to
+# ~0.01 px, ~0.04 px/s and ~5e-4 rad; a 3-5% physics change shows up as 0.1+ px.
+REPLAY_TOL = np.full(27, 0.1)                      # positions and grasp anchors (px)
+REPLAY_TOL[[4, 5, 8, 9, 12, 13, 24, 25]] = 1.0     # velocities (px/s)
+REPLAY_TOL[[20, 23]] = 0.01                        # gear phase, block angle (rad)
+REPLAY_TOL[26] = 0.1                               # block angular velocity (rad/s)
+REPLAY_TOL[[14, 15]] = 0.0                         # grip command, grasped flag: must match exactly
+
 @click.command()
 @click.option("-i", "--input", "zarr_path", required=True)
 @click.option("-o", "--output", "hdf5_path", required=True)
@@ -39,9 +48,12 @@ def main(zarr_path, hdf5_path):
                 actions.append(to_policy_action(env_actions[t], info["pos_agent"], p))
                 o_next, _, _, _, info_next = env.step(env_actions[t])
                 if t < T-1:
-                    err = np.abs(env.get_state() - states[t+1]).max()
-                    if err > 1e-3:
-                        raise RuntimeError(f"demo {i} step {t}: replay diverged from the recording by {err:.2e}")
+                    err = np.abs(env.get_state() - states[t + 1])
+                    bad = np.flatnonzero(err > REPLAY_TOL)
+                    if bad.size:
+                        k = bad[0]
+                        raise RuntimeError(f"demo {i} step {t}: replay diverged from the recording at "
+                                           f"state[{k}] by {err[k]:.2e} (tolerance {REPLAY_TOL[k]:g})")
             
             final_obs = to_robomimic_obs(o_next, info_next, p)   # real next obs for the last step
             obs, next_obs = stack(obs_seq), stack(obs_seq[1:] + [final_obs])
