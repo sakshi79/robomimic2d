@@ -72,7 +72,7 @@ class Gripper:
         cfg = self.cfg
         sign = -1.0 if side=="left" else 1.0
         body = pymunk.Body(cfg.finger_mass, float("inf"))
-        body.position = self.base.position + self._finger_anchor(sign, cfg.finger_gap_max)
+        body.position = self.base.position + self._finger_anchor(sign, cfg.finger_offset_open)
         body.velocity_func = _no_gravity
         shape = pymunk.Poly.create_box(body, (cfg.finger_width, cfg.finger_length))
         shape.friction = cfg.finger_friction
@@ -81,11 +81,11 @@ class Gripper:
         shape.color = (pygame.Color("SteelBlue") if side=="left" else pygame.Color("CornflowerBlue"))
         # Rail: finger slides only along open/close axis, b/w open and close stops
         rail = pymunk.GrooveJoint(self.base, body,
-                                self._finger_anchor(sign, cfg.finger_gap_min),
-                                self._finger_anchor(sign, cfg.finger_gap_max), (0,0))
+                                self._finger_anchor(sign, cfg.finger_offset_closed),
+                                self._finger_anchor(sign, cfg.finger_offset_open), (0,0))
 
         # Jaw motor: pulls finger toward the commanded stop, spped and force capped
-        motor = pymunk.PivotJoint(self.base, body, self._finger_anchor(sign, cfg.finger_gap_max), (0,0))
+        motor = pymunk.PivotJoint(self.base, body, self._finger_anchor(sign, cfg.finger_offset_open), (0,0))
         motor.max_bias = cfg.jaw_speed
         motor.max_force = cfg.max_grip_force
         motor.error_bias = 0.0  # full correction: closes at jaw speed right up to stop
@@ -96,6 +96,36 @@ class Gripper:
     # ----------------------  state ---------------------
     def set_grip(self, value: float):
         self.grip_value = float(value)
+
+    STATE_DIM = 21     # control (2) base pos/vel (4) fingers pos/vel (8) grip(1) grasped(1) grasp joint(5)
+
+    def get_state(self) -> np.ndarray:
+        s = [*self.control.position, *self.base.position, *self.base.velocity,
+                *self.left.position, *self.left.velocity,
+                *self.right.position, *self.right.velocity,
+                self.grip_value, float(self.grasped)]
+
+        if self.grasped:
+            pivot, gear = self._grasp_joints
+            s += [*pivot.anchor_a, *pivot.anchor_b, gear.phase]
+        else:
+            s += [0.0] * 5
+        return np.array(s, dtype=np.float64)
+
+    def set_state(self, s, block: pymunk.Body):
+        if self.grasped:
+            self._detach()
+        self.control.position = Vec2d(*s[0:2])
+        self.base.position, self.base.velocity = Vec2d(*s[2:4]), Vec2d(*s[4:6])
+        self.left.position, self.left.velocity = Vec2d(*s[6:8]), Vec2d(*s[8:10])
+        self.right.position, self.right.velocity = Vec2d(*s[10:12]), Vec2d(*s[12:14])
+        self.grip_value = float(s[14])
+        if s[15] > 0.5:
+            self._attach(block, anchors=(tuple(s[16:18]), tuple(s[18:20])), phase=float(s[20]))
+        self.drive_fingers()
+        for body in (self.base, self.left, self.right):
+            self.space.reindex_shapes_for_body(body)
+
     
     @property
     def grip_closed(self) -> bool:
@@ -106,7 +136,7 @@ class Gripper:
     # ------------ per step/substep updates ------------
     def drive_fingers(self):
         cfg = self.cfg
-        slide = cfg.finger_gap_min if self.grip_closed else cfg.finger_gap_max
+        slide = cfg.finger_offset_closed if self.grip_closed else cfg.finger_offset_open
         self.left_motor.anchor_a = self._finger_anchor(-1.0, slide)
         self.right_motor.anchor_a = self._finger_anchor(1.0, slide)
           
@@ -115,7 +145,7 @@ class Gripper:
         """Finger presses the block side-on and has stalled short of its closed stop."""
         cfg = self.cfg
         slide = abs(finger.position.x - self.base.position.x) - cfg.finger_width/2
-        if slide < cfg.finger_gap_min + 0.5:
+        if slide < cfg.finger_offset_closed + 0.5:
             return False  # resting on its closed stop, not on the block
         if abs(finger.velocity.x - self.base.velocity.x) > 5.0:
             return False     # still sliding
@@ -132,11 +162,15 @@ class Gripper:
         finger.each_arbiter(check)
         return pushing
 
-    def _attach(self, block: pymunk.Body):
+    def _attach(self, block: pymunk.Body, anchors=None, phase=None):
         cfg = self.cfg
-        pivot = pymunk.PivotJoint(self.base, block, block.position)
+        if anchors is None:
+            pivot = pymunk.PivotJoint(self.base, block, block.position)
+            phase = block.angle - self.base.angle
+        else:
+            pivot = pymunk.PivotJoint(self.base, block, *anchors)
         pivot.max_force = cfg.max_grasp_force
-        gear = pymunk.GearJoint(self.base, block, block.angle - self.base.angle, 1.0)
+        gear = pymunk.GearJoint(self.base, block, phase, 1.0)
         gear.max_force = cfg.max_grasp_force * cfg.block_size/2 
         self._grasp_joints = [pivot, gear]
         self.space.add(pivot, gear)
@@ -170,8 +204,8 @@ class Gripper:
         ws = cfg.window_size
         wt = cfg.wall_thickness
         # Base at TOP of fingers → finger bottom = base.y + finger_length.
-        # Fingers extend base.x ± (finger_gap_max + finger_width/2) at full open.
-        reach = cfg.finger_gap_max + cfg.finger_width / 2
+        # Fingers extend base.x ± (finger_offset_open + finger_width/2) at full open.
+        reach = cfg.finger_offset_open + cfg.finger_width / 2
         x_min, x_max = wt + reach, ws - wt - reach
         y_min, y_max = wt, ws - wt - cfg.finger_length
     
@@ -188,7 +222,7 @@ class Gripper:
         self.base.position = Vec2d(*position)
         self.base.velocity = Vec2d(0,0)
         for finger, sign in ((self.left, -1.0), (self.right, 1.0)):
-            finger.position = self.base.position + self._finger_anchor(sign, cfg.finger_gap_max)
+            finger.position = self.base.position + self._finger_anchor(sign, cfg.finger_offset_open)
             finger.velocity = Vec2d(0, 0)
         self.drive_fingers()
         self._contact_left = False

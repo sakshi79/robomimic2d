@@ -63,6 +63,31 @@ class Lift2DEnv(gym.Env):
             self.space, cfg, position=(cfg.window_size / 2, cfg.window_size - 80))
         self.contacts = ContactCounter(self.space)
 
+    def get_state(self) -> np.ndarray:
+        b = self.block
+        return np.concatenate([self.gripper.get_state(),
+                            np.array([*b.position, b.angle, *b.velocity, b.angular_velocity])])
+
+
+    def reset_to(self, state):
+        """Restore a get_state() vector exactly, without stepping physics."""
+        if self.space is None:
+            self._setup()
+        s, k = np.asarray(state, dtype=np.float64), Gripper.STATE_DIM
+        b = self.block
+        b.position, b.angle = Vec2d(*s[k:k+2]), float(s[k+2])
+        b.velocity, b.angular_velocity = Vec2d(*s[k+3:k+5]), float(s[k+5])
+        self.space.reindex_shapes_for_body(b)
+        self.gripper.set_state(s[:k], b)
+        self.contacts.reset()
+        self._steps = self._lift_steps = 0
+        return self._get_obs(), self._get_info()
+
+    def is_lifted(self) -> bool:
+        cfg = self.cfg
+        floor_rest_y = cfg.window_size - cfg.wall_thickness - cfg.block_size/2
+        return self.block.position.y < floor_rest_y - cfg.lift_threshold
+    
     def reset(self, *, seed=None, options=None):
         """ For Gymnasium 1.3 API""" 
         super().reset(seed=seed)
@@ -106,10 +131,8 @@ class Lift2DEnv(gym.Env):
             
 
         # Reward on successful lift: block above floor rest by ≥ lift_threshold pixels.
-        floor_rest_y = cfg.window_size - cfg.wall_thickness - cfg.block_size / 2
-        lifted = self.block.position.y < floor_rest_y - cfg.lift_threshold 
+        lifted = self.is_lifted() 
         reward = 1.0 if lifted else 0.0 # robomimic style
-        # reward = 1.0 if (lifted and self.gripper.grasped) else 0.0  # physically more accurate
         self._lift_steps = self._lift_steps + 1 if lifted else 0
         self._steps += 1
         truncated = self._steps >= cfg.max_episode_steps

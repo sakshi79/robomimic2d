@@ -7,6 +7,8 @@ import pygame
 from envs2d.replay_buffer import ReplayBuffer
 from .env import Lift2DEnv
 from .teleop import TeleopController
+import dataclasses
+import json
 
 
 def _print_help():
@@ -37,6 +39,11 @@ def main(output, render_size, window):
         while True:                       # one iteration == one episode
             if output is not None:
                 replay_buffer = ReplayBuffer.create_from_path(output, mode='a')
+                cfg_json = json.dumps(dataclasses.asdict(env.cfg))
+                saved = replay_buffer.root["meta"].attrs.get("env_config")
+                if saved is not None and saved != cfg_json:
+                    raise click.ClickException(f"{output} was recorded with a different Lift2DConfig")
+                replay_buffer.root["meta"].attrs["env_config"] = cfg_json
                 seed = replay_buffer.n_episodes
                 print(f"Episode count: {seed}")
             else:
@@ -65,7 +72,8 @@ def main(output, render_size, window):
                     episode.append({"img": img,
                                     "state": np.float32(state_vec),
                                     "gripper": np.float32([info["gripper_gap"]]),
-                                    "action": np.float32(act)})
+                                    "action": np.float32(act),
+                                    "states": env.get_state()})   # float64, full sim state
 
                 obs, reward, terminated, truncated, info = env.step(act)
                 done = terminated or truncated

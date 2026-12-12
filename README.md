@@ -121,9 +121,9 @@ Policies are trained with [robomimic](https://robomimic.github.io/) v0.5.0 and e
 | BC-VAE | ✓ | ✓ |
 | Diffusion Policy (U-Net) | ✓ | ✓ |
 
-**Observations:** low-dim uses `agent_pos` (2), `block_pose` (3) and `gripper` (1, finger gap). Image uses `image` (96×96 RGB, random-cropped to 84×84, ResNet-18 + spatial softmax), `agent_pos` and `gripper`.
+**Observations:** low-dim uses `agent_pos` (2), `block_pose` (2), `block_angle` (1) and `gripper` (1, finger gap), in meters. Image uses `image` (96×96 RGB, random-cropped to 84×84, ResNet-18 + spatial softmax), `agent_pos` and `gripper`.
 
-**Actions:** pixel-space targets, min-max normalized to [-1, 1] by robomimic and unnormalized at rollout time.
+**Actions:** Cartesian displacements in meters from the gripper's current position, plus a binary grip; min-max normalized to [-1, 1] by robomimic. At rollout, eval_policy.py converts them back to absolute pixel targets.
 
 ### Setup
 

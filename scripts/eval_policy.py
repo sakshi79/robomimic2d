@@ -18,6 +18,7 @@ import torch
 import wandb
 
 import robomimic.utils.file_utils as FileUtils
+from envs2d.lift2d.robomimic_io import to_robomimic_obs, to_env_action
 from envs2d.lift2d.env import Lift2DEnv
 from scripts.sync_wandb import epoch_of, init_wandb, log_test_summary, test_metrics, test_prefix, write_json_log
 
@@ -28,14 +29,9 @@ def frame_of(obs):
     return np.round(np.moveaxis(obs["image"], 0, -1) * 255).astype(np.uint8)  # HWC uint8
 
 
-def make_obs(obs, info, keys):
+def make_obs(obs, info, keys, px_per_m):
     """robomimic raw obs dict (same keys/format as the converted hdf5), limited to the policy's keys."""
-    full = {
-        "agent_pos": info["pos_agent"].astype(np.float32),
-        "block_pose": info["block_pose"].astype(np.float32),
-        "gripper": np.float32([info["gripper_gap"]]),
-        "image": frame_of(obs),
-    }
+    full = to_robomimic_obs(obs, info, px_per_m)
     return {k: full[k] for k in keys}
 
 
@@ -44,19 +40,19 @@ def rollout(policy, env, seed, frame_stack, obs_keys, render, video_path=None):
     np.random.seed(seed)
     obs, info = env.reset(seed=seed)
     policy.start_episode()
-    history = deque([make_obs(obs, info, obs_keys)] * frame_stack, maxlen=frame_stack)
+    history = deque([make_obs(obs, info, obs_keys, env.unwrapped.cfg.px_per_m)] * frame_stack, maxlen=frame_stack)
     frames = [frame_of(obs)]
     while True:
         ob = history[0] if frame_stack == 1 else {k: np.stack([h[k] for h in history]) for k in history[0]}
         act = policy(ob=ob)
-        act = act.copy()
-        act[:2] *= env.unwrapped.cfg.px_per_m    # meters → px
-        obs, reward, terminated, truncated, info = env.step(act)
+        px_per_m = env.unwrapped.cfg.px_per_m    
+        env_action = to_env_action(act, info["pos_agent"], px_per_m)
+        obs, reward, terminated, truncated, info = env.step(env_action)
         if render:
             env.render_frame("human")
         if video_path:
             frames.append(frame_of(obs))
-        history.append(make_obs(obs, info, obs_keys))
+        history.append(make_obs(obs, info, obs_keys, env.unwrapped.cfg.px_per_m))
         if terminated or truncated:
             if video_path:
                 imageio.mimwrite(video_path, frames, fps=env.metadata["render_fps"])

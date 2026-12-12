@@ -41,14 +41,14 @@ def make_config(algo, modality, dataset, output_dir, num_epochs, seed):
         config.train.data = [{"path": os.path.abspath(dataset)}]
         config.train.output_dir = os.path.abspath(output_dir)
         config.train.hdf5_filter_key = "train"
-        config.train.action_config = {"actions": {"normalization": "min_max"}}  # pixel actions -> [-1, 1]
+        config.train.action_config = {"actions": {"normalization": "min_max"}}   # Cartesian deltas (m) + binary grip -> [-1, 1]
         config.train.num_epochs = num_epochs           # 1 epoch = experiment.epoch_every_n_steps (100) grad steps
 
         obs = config.observation.modalities.obs
         if modality == "low_dim":
-            obs.low_dim = ["agent_pos", "block_pose", "gripper"]
+            obs.low_dim = ["agent_pos", "block_pose", "block_angle", "gripper"]
             obs.rgb = []
-            config.train.hdf5_normalize_obs = True     # pixel-scale positions -> zero mean, unit std (stats saved in ckpt)
+            config.train.hdf5_normalize_obs = True     # positions in meters -> zero mean, unit std (stats saved in ckpt)
         else:
             obs.low_dim = ["agent_pos", "gripper"]
             obs.rgb = ["image"]
