@@ -15,6 +15,9 @@ import h5py
 import numpy as np
 from PIL import Image
 
+from scripts.eval_policy import make_obs
+from envs2d.lift2d.robomimic_io import to_env_action
+
 ALGO_NAMES = {
     "diffusion_policy": "Diffusion Policy (U-Net)",
     "bc_rnn": "BC-RNN (GMM)",
@@ -108,7 +111,7 @@ def record_rollout(ckpt, seed, out_path, fps=10):
     frame_stack = json.loads(cd["config"])["train"]["frame_stack"]
     keys = cd["shape_metadata"]["all_obs_keys"]
     env = Lift2DEnv()
-    obs_size = env.cfg.render_size
+    obs_size, px_per_m = env.cfg.render_size, env.cfg.px_per_m
 
     def full_frame():
         env.cfg.render_size = env.cfg.window_size      # render at window resolution for the video only
@@ -120,7 +123,7 @@ def record_rollout(ckpt, seed, out_path, fps=10):
     np.random.seed(seed)
     obs, info = env.reset(seed=seed)
     policy.start_episode()
-    hist = deque([make_obs(obs, info, keys)] * frame_stack, maxlen=frame_stack)
+    hist = deque([make_obs(obs, info, keys, px_per_m)] * frame_stack, maxlen=frame_stack)
     frames = [full_frame()]
     while True:
         ob = hist[0] if frame_stack == 1 else {k: np.stack([h[k] for h in hist]) for k in hist[0]}
