@@ -160,16 +160,16 @@ Training runs `--num-epochs` × 100 gradient steps (default 300 → 30k steps). 
 
 ### Results
 
-Success rate (%) on 50 held-out seeds, mean ± std over training seeds 1, 2 and 3. Each run trains for 300 epochs (30k gradient steps) and is evaluated every 25 epochs. *Best* is each seed's best checkpoint; *last* is epoch 300.
+Success rate (%) on 50 held-out seeds, mean ± std over training seeds 1, 2 and 3. Policies are trained on 26 teleoperated demos (24 train, 2 validation) and predict the gripper's displacement in meters plus a binary grip. Each run trains for 300 epochs (30k gradient steps) and is evaluated every 25 epochs. *Best* is each seed's best checkpoint; *last* is epoch 300.
 
 | Policy | Low-dim best | Low-dim last | Image best | Image last |
 |---|---|---|---|---|
-| Diffusion Policy (U-Net) | 95 ± 2 | 92 ± 2 | 100 ± 0 | 100 ± 0 |
-| BC-RNN (GMM) | 75 ± 11 | 53 ± 15 | 86 ± 2 | 50 ± 34 |
-| BC-Transformer (GMM) | 71 ± 12 | 46 ± 10 | 30 ± 16 | 17 ± 12 |
-| BC-GMM | 29 ± 16 | 2 ± 2 | 1 ± 1 | 1 ± 1 |
-| BC-VAE | 1 ± 1 | 0 ± 0 | 0 ± 0 | 0 ± 0 |
-| BC (MLP) | 1 ± 1 | 1 ± 1 | 0 ± 0 | 0 ± 0 |
+| Diffusion Policy (U-Net) | 72 ± 0 | 69 ± 2 | 98 ± 2 | 93 ± 1 |
+| BC-RNN (GMM) | 65 ± 34 | 64 ± 35 | 53 ± 4 | 5 ± 8 |
+| BC-Transformer (GMM) | 99 ± 1 | 65 ± 46 | 95 ± 3 | 66 ± 32 |
+| BC-GMM | 27 ± 12 | 9 ± 2 | 5 ± 8 | 0 ± 0 |
+| BC-VAE | 0 ± 0 | 0 ± 0 | 0 ± 0 | 0 ± 0 |
+| BC (MLP) | 3 ± 1 | 0 ± 0 | 7 ± 4 | 1 ± 1 |
 
 
 Learning curves, per-checkpoint numbers and rollout videos are on the [project site](https://sakshi79.github.io/robomimic2d-site/).
