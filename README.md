@@ -75,7 +75,9 @@ python -m envs2d.lift2d
 python -m envs2d.lift2d -o data/lift.zarr
 ```
 
-An episode ends automatically once the block has stayed lifted for `success_hold_steps` consecutive control steps (default 30, i.e. 3 s at 10 Hz), or when you press `S` / Enter. Ended episodes are appended to the zarr replay buffer; `R` discards the current episode and `Q` quits without saving it. Recording resumes from the existing episode count, and episode *i* is seeded with `i` so its initial layout is reproducible. Each step stores `img` (render, without the HUD), `state` (gripper xy + block x, y, θ), `gripper` (finger gap) and `action` (target x, target y, grip). Options: `--render-size` (default 96), `--window` (default 512).
+An episode ends automatically once the block has stayed lifted for `success_hold_steps` consecutive control steps (default 30, i.e. 3 s at 10 Hz), or when you press `S` / Enter. Ended episodes are appended to the zarr replay buffer; `R` discards the current episode and `Q` quits without saving it. Recording resumes from the existing episode count, and episode *i* is seeded with `i` so its initial layout is reproducible. Each step stores `img` (render, without the HUD), `state` (gripper xy + block x, y, θ), `gripper` (finger gap), `action` (target x, target y, grip), and `states`, the full 27-value simulator state (positions, velocities, grip and grasp joint). The buffer also saves the `Lift2DConfig`. Options: `--render-size` (default 96), `--window` (default 512).
+
+See the [docs](https://sakshi79.github.io/robomimic2d-site/docs/demonstrations/) for more details.
 
 
 ### Gymnasium API
@@ -147,7 +149,7 @@ python -m scripts.make_configs --dataset data/lift2d.hdf5 --out configs/lift2d -
 python -m robomimic.scripts.train --config configs/lift2d/diffusion_policy_image_seed1.json
 
 # 4. Evaluate every checkpoint on 50 held-out seeds and print a summary table
-SDL_VIDEODRIVER=dummy python -m scripts.eval_policy --run runs/lift2d --summary --episodes 50
+python -m scripts.eval_policy --run runs/lift2d --summary --episodes 50
 ```
 
 Training runs `--num-epochs` × 100 gradient steps (default 300 → 30k steps). robomimic's built-in rollouts are disabled, so `scripts/eval_policy.py` evaluates checkpoints in the Gymnasium env instead.
