@@ -8,19 +8,20 @@ import numpy as np
 import pygame
 
 from envs2d.pymunk_override import DrawOptions
-from .config import Lift2DConfig
+from .config import BaseConfig
 
 def _pg(v):
     return (round(v.x), round(v.y))
 
 class Renderer:
-    def __init__(self, cfg: Lift2DConfig):
+    def __init__(self, cfg: BaseConfig, caption: str = "RoboMimic2D"):
         self.cfg = cfg
+        self.caption = caption
         pygame.init()
         pygame.display.init()
         self.window = None
         # pygame.display.set_mode((cfg.window_size, cfg.window_size))
-        pygame.display.set_caption("2D Lift Env")
+        pygame.display.set_caption(self.caption)
         self.clock = None
         self.screen = None
 
@@ -29,7 +30,7 @@ class Renderer:
         ws = cfg.window_size 
         if mode == "human" and self.window is None:
             self.window = pygame.display.set_mode((ws,ws))
-            pygame.display.set_caption("2D Lift Env")
+            pygame.display.set_caption(self.caption)
             self.clock = pygame.time.Clock()
         
         canvas = pygame.Surface((ws, ws))

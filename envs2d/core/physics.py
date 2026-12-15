@@ -7,9 +7,9 @@ import pygame
 import pymunk
 from pymunk.vec2d import Vec2d
 
-from .config import Lift2DConfig 
+from .config import BaseConfig 
 
-def build_space(cfg: Lift2DConfig) -> pymunk.Space:
+def build_space(cfg: BaseConfig) -> pymunk.Space:
     space = pymunk.Space()
     # positive_y_is_up = False → y=0 TOP, gravity pulls toward positive y
     space.gravity = (0.0, cfg.gravity)
@@ -29,15 +29,16 @@ def add_walls(space: pymunk.Space, size: float, thickness: float = 3.0):
     space.add(*walls)
     return walls
 
-def make_block(space: pymunk.Space, cfg: Lift2DConfig, position):
-    mass = cfg.block_mass
-    inertia = pymunk.moment_for_box(mass, (cfg.block_size, cfg.block_size))
+def make_block(space: pymunk.Space, cfg: BaseConfig, position, size=None, mass=None, color="Tomato"):
+    size = cfg.block_size if size is None else size
+    mass = cfg.block_mass if mass is None else mass
+    inertia = pymunk.moment_for_box(mass, (size, size))
     body = pymunk.Body(mass, inertia)
     body.position = Vec2d(*position)
-    shape = pymunk.Poly.create_box(body, (cfg.block_size, cfg.block_size))
+    shape = pymunk.Poly.create_box(body, (size, size))
     shape.friction = cfg.block_friction
     shape.elasticity = 0.05
-    shape.color = pygame.Color("Tomato")
+    shape.color = pygame.Color(color)
     space.add(body, shape)
     return body, shape
 

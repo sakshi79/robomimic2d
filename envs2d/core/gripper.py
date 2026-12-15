@@ -13,7 +13,7 @@ Parallel-jaw gripper: force-limited dynamic base + dynamic fingers.
 """
 
 from __future__ import annotations
-from .config import Lift2DConfig
+from .config import BaseConfig
 import numpy as np
 import pygame 
 import pymunk 
@@ -25,13 +25,14 @@ def _no_gravity(body, gravity, damping, dt):
     pymunk.Body.update_velocity(body, (0.0, 0.0), damping, dt)
 
 class Gripper:
-    def __init__(self, space: pymunk.Space, cfg: Lift2DConfig, position):
+    def __init__(self, space: pymunk.Space, cfg: BaseConfig, position):
         self.space = space
         self.cfg = cfg
         self.grip_value: float = -1.0
 
         # Grasp state
         self.grasped: bool = False
+        self.grasped_idx: int = -1      # index (into the env's object list) of the held object
         self._grasp_joints: list[pymunk.Constraint] = []
         self._contact_left: bool = False
         self._contact_right: bool = False
@@ -97,13 +98,15 @@ class Gripper:
     def set_grip(self, value: float):
         self.grip_value = float(value)
 
-    STATE_DIM = 21     # control (2) base pos/vel (4) fingers pos/vel (8) grip(1) grasped(1) grasp joint(5)
+    # control (2) base pos/vel (4) fingers pos/vel (8) grip(1) grasped(1) grasp joint(5)
+    # grasped slot: 0 = nothing held, 1 + i = object i held
+    STATE_DIM = 21
 
     def get_state(self) -> np.ndarray:
         s = [*self.control.position, *self.base.position, *self.base.velocity,
                 *self.left.position, *self.left.velocity,
                 *self.right.position, *self.right.velocity,
-                self.grip_value, float(self.grasped)]
+                self.grip_value, float(self.grasped_idx + 1 if self.grasped else 0)]
 
         if self.grasped:
             pivot, gear = self._grasp_joints
@@ -112,7 +115,7 @@ class Gripper:
             s += [0.0] * 5
         return np.array(s, dtype=np.float64)
 
-    def set_state(self, s, block: pymunk.Body):
+    def set_state(self, s, bodies: list[pymunk.Body]):
         if self.grasped:
             self._detach()
         self.control.position = Vec2d(*s[0:2])
@@ -121,7 +124,9 @@ class Gripper:
         self.right.position, self.right.velocity = Vec2d(*s[10:12]), Vec2d(*s[12:14])
         self.grip_value = float(s[14])
         if s[15] > 0.5:
-            self._attach(block, anchors=(tuple(s[16:18]), tuple(s[18:20])), phase=float(s[20]))
+            idx = int(round(s[15])) - 1
+            self._attach(bodies[idx], anchors=(tuple(s[16:18]), tuple(s[18:20])), phase=float(s[20]))
+            self.grasped_idx = idx
         self.drive_fingers()
         for body in (self.base, self.left, self.right):
             self.space.reindex_shapes_for_body(body)
@@ -171,7 +176,8 @@ class Gripper:
             pivot = pymunk.PivotJoint(self.base, block, *anchors)
         pivot.max_force = cfg.max_grasp_force
         gear = pymunk.GearJoint(self.base, block, phase, 1.0)
-        gear.max_force = cfg.max_grasp_force * cfg.block_size/2 
+        half_width = max(abs(v.x) for sh in block.shapes for v in sh.get_vertices())
+        gear.max_force = cfg.max_grasp_force * half_width 
         self._grasp_joints = [pivot, gear]
         self.space.add(pivot, gear)
         self.grasped = True
@@ -180,23 +186,28 @@ class Gripper:
         self.space.remove(*self._grasp_joints)
         self._grasp_joints = []
         self.grasped = False
+        self.grasped_idx = -1
 
     def _slipped(self) -> bool:
         pivot = self._grasp_joints[0]
         drift = self.base.local_to_world(pivot.anchor_a) - pivot.b.local_to_world(pivot.anchor_b)
         return drift.length > self.cfg.grasp_slip_dist
 
-    def update_grasp(self, block_shape: pymunk.Shape):
+    def update_grasp(self, shapes: list[pymunk.Shape]):
         """Grasp state machine. Call each substep BEFORE space.step."""
-        self._contact_left = self._is_squeezing(self.left, block_shape, Vec2d(1,0))
-        self._contact_right = self._is_squeezing(self.right, block_shape, Vec2d(-1,0))
-        both_squeezing = self._contact_left and self._contact_right
-
-        if self.grip_closed and both_squeezing and not self.grasped:
-            self._attach(block_shape.body)
-        elif self.grasped and (not self.grip_closed or self._slipped()):
-            self._detach()
-
+        if self.grasped:
+            if not self.grip_closed or self._slipped():
+                self._detach()
+            return
+        if not self.grip_closed:
+            return 
+        for i, shape in enumerate(shapes):
+            self._contact_left = self._is_squeezing(self.left, shape, Vec2d(1,0))
+            self._contact_right = self._is_squeezing(self.right, shape, Vec2d(-1,0))
+            if self._contact_left and self._contact_right:
+                self._attach(shape.body)
+                self.grasped_idx = i
+                return 
 
 
     def drive_base(self, target):

@@ -3,10 +3,13 @@ import numpy as np
 
 
 def to_robomimic_obs(obs, info, px_per_m):
+    poses = np.asarray(info["object_poses"], dtype=np.float32).reshape(-1,3)
+    obj = np.concatenate([poses[:, :2] / px_per_m, poses[:, 2:]], axis=1)   # (n, 3): x, y [m], angle [rad]
     return {
         "agent_pos":   info["pos_agent"].astype(np.float32) / px_per_m,
-        "block_pose":  info["block_pose"][:2].astype(np.float32) / px_per_m,
-        "block_angle": info["block_pose"][2:3].astype(np.float32),
+        "object":      obj.ravel(),       # robomimic-standard key, all objects
+        "block_pose":  obj[0, :2],
+        "block_angle": obj[0, 2:3],
         "gripper":     np.float32([info["gripper_gap"]]) / px_per_m,
         "image":       np.round(np.moveaxis(obs["image"], 0, -1) * 255).astype(np.uint8),
     }

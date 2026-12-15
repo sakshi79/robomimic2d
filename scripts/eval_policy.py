@@ -1,4 +1,4 @@
-"""Evaluate robomimic checkpoints on Lift2D with held-out seeds.
+"""Evaluate robomimic checkpoints with held-out seeds.
 
 Usage:
     python -m scripts.eval_policy --run runs/lift2d/lift2d_diffusion_policy_image/<timestamp>
@@ -16,10 +16,12 @@ import imageio
 import numpy as np
 import torch
 import wandb
+import gymnasium as gym
 
 import robomimic.utils.file_utils as FileUtils
-from envs2d.lift2d.robomimic_io import to_robomimic_obs, to_env_action
-from envs2d.lift2d.env import Lift2DEnv
+import envs2d  # noqa: F401  (registers the envs)
+from envs2d.core.robomimic_io import to_robomimic_obs, to_env_action
+
 from scripts.sync_wandb import epoch_of, init_wandb, log_test_summary, test_metrics, test_prefix, write_json_log
 
 EVAL_SEED_OFFSET = 100_000   # demos use seeds 0..N-1; never evaluate on those layouts
@@ -80,7 +82,8 @@ def eval_checkpoint(ckpt, n_episodes, render, device, ddim_steps=None, video_dir
     seeds = [EVAL_SEED_OFFSET + i for i in range(n_episodes)]
     name = os.path.splitext(os.path.basename(ckpt))[0]
     videos = {s: os.path.join(video_dir, f"{name}_seed{s}.mp4") for s in seeds[:n_videos]} if video_dir else {}
-    env = Lift2DEnv()
+    env_meta = ckpt_dict["env_metadata"]    # env_args of the training hdf5
+    env = gym.make(env_meta["env_name"], **env_meta["env_kwargs"])
     try:
         results = [rollout(policy, env, s, frame_stack, obs_keys, render, videos.get(s)) for s in seeds]
     finally:

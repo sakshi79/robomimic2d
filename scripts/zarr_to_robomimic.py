@@ -1,4 +1,4 @@
-"""Convert a Lift2D zarr replay buffer into a robomimic-format hdf5 dataset.
+"""Convert a zarr replay buffer (any envs2d task) into a robomimic-format hdf5 dataset.
 
 Usage:
     python -m scripts.zarr_to_robomimic -i data/lift2.zarr -o data/lift2d.hdf5
@@ -9,29 +9,43 @@ import click
 import h5py
 import numpy as np
 import dataclasses
+import gymnasium as gym
 
+import envs2d  # noqa: F401  (registers the envs)
 from envs2d.replay_buffer import ReplayBuffer
-from envs2d.lift2d.env import Lift2DEnv
-from envs2d.lift2d.config import Lift2DConfig
-from envs2d.lift2d.robomimic_io import to_robomimic_obs, to_policy_action
+from envs2d.core.gripper import Gripper
+from envs2d.envs.env_base import OBJ_STATE_DIM
+from envs2d.core.robomimic_io import to_robomimic_obs, to_policy_action
 
 
-# Replay tolerance per state value (layout: Gripper.get_state, then the block). Pymunk can't restore its
-# contact cache, so while the block is squeezed a replayed step differs from the recording by up to
-# ~0.01 px, ~0.04 px/s and ~5e-4 rad; a 3-5% physics change shows up as 0.1+ px.
-REPLAY_TOL = np.full(27, 0.1)                      # positions and grasp anchors (px)
-REPLAY_TOL[[4, 5, 8, 9, 12, 13, 24, 25]] = 1.0     # velocities (px/s)
-REPLAY_TOL[[20, 23]] = 0.01                        # gear phase, block angle (rad)
-REPLAY_TOL[26] = 0.1                               # block angular velocity (rad/s)
-REPLAY_TOL[[14, 15]] = 0.0                         # grip command, grasped flag: must match exactly
+def replay_tol(state_dim):
+    """Replay tolerance per state value (layout: Gripper.get_state, then 6 values per object).
+    Pymunk can't restore its contact cache, so while a block is squeezed a replayed step differs from
+    the recording by up to ~0.01 px, ~0.04 px/s and ~5e-4 rad; a 3-5% physics change shows up as 0.1+ px."""
+    k = Gripper.STATE_DIM
+    n_objects = (state_dim - k) // OBJ_STATE_DIM
+    tol = np.full(k + OBJ_STATE_DIM * n_objects, 0.1)   # positions and grasp anchors (px)
+    tol[[4, 5, 8, 9, 12, 13]] = 1.0                     # gripper velocities (px/s)
+    tol[20] = 0.01                                      # gear phase (rad)
+    tol[[14, 15]] = 0.0                                 # grip command, grasped slot: must match exactly
+    for i in range(n_objects):
+        o = k + OBJ_STATE_DIM * i
+        tol[[o+3, o+4]] = 1.0                           # object velocity (px/s)
+        tol[o+2] = 0.01                                 # object angle (rad)
+        tol[o+5] = 0.1                                  # object angular velocity (rad/s)
+    return tol
+
 
 @click.command()
 @click.option("-i", "--input", "zarr_path", required=True)
 @click.option("-o", "--output", "hdf5_path", required=True)
 def main(zarr_path, hdf5_path):
     buf = ReplayBuffer.create_from_path(zarr_path, mode="r")
-    cfg = Lift2DConfig(**json.loads(buf.root["meta"].attrs["env_config"]))   # the recording's physics
-    env, p = Lift2DEnv(cfg), cfg.px_per_m
+    attrs = buf.root["meta"].attrs
+    env_name = attrs.get("env_name", "Lift2D-v0")   # buffers recorded before env_name was saved are Lift2D
+    cfg_kwargs = json.loads(attrs["env_config"])    # the recording's physics
+    env = gym.make(env_name, **cfg_kwargs).unwrapped  # unwrapped: reset_to() then step(), no wrappers
+    cfg, p = env.cfg, env.cfg.px_per_m
 
     with h5py.File(hdf5_path, "w") as f:
         data = f.create_group("data")
@@ -40,25 +54,26 @@ def main(zarr_path, hdf5_path):
             ep = buf.get_episode(i)
             states, env_actions = ep["states"][:], ep["action"][:].astype(np.float32)
             T = len(states)
-            obs_seq, lifted_seq, actions = [], [], []
+            tol = replay_tol(states.shape[1])
+            obs_seq, success_seq, actions = [], [], []
             for t in range(T):
                 o, info = env.reset_to(states[t])
                 obs_seq.append(to_robomimic_obs(o, info, p))
-                lifted_seq.append(env.is_lifted())
+                success_seq.append(env.is_success())
                 actions.append(to_policy_action(env_actions[t], info["pos_agent"], p))
                 o_next, _, _, _, info_next = env.step(env_actions[t])
                 if t < T-1:
                     err = np.abs(env.get_state() - states[t + 1])
-                    bad = np.flatnonzero(err > REPLAY_TOL)
+                    bad = np.flatnonzero(err > tol)
                     if bad.size:
                         k = bad[0]
                         raise RuntimeError(f"demo {i} step {t}: replay diverged from the recording at "
-                                           f"state[{k}] by {err[k]:.2e} (tolerance {REPLAY_TOL[k]:g})")
+                                           f"state[{k}] by {err[k]:.2e} (tolerance {tol[k]:g})")
             
             final_obs = to_robomimic_obs(o_next, info_next, p)   # real next obs for the last step
             obs, next_obs = stack(obs_seq), stack(obs_seq[1:] + [final_obs])
 
-            rewards = np.float32(lifted_seq[1:] + [env.is_lifted()])   # lifted after each action
+            rewards = np.float32(success_seq[1:] + [env.is_success()])   # success after each action
             dones = np.zeros(T, dtype=np.int64)
             dones[-1] = 1
 
@@ -76,7 +91,7 @@ def main(zarr_path, hdf5_path):
 
         data.attrs["total"] = total
         data.attrs["env_args"] = json.dumps({
-            "env_name": "Lift2D-v0",
+            "env_name": env_name,
             "type": 2,  # robomimic EnvType.GYM_TYPE; only read if rollouts are enabled (we disable them)
             "env_kwargs": dataclasses.asdict(cfg),
         })

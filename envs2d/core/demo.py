@@ -2,18 +2,19 @@
 from __future__ import annotations
 import click
 import numpy as np
+import gymnasium as gym
 import pygame
 
+import envs2d   # noqa: F401  (registers the envs)
 from envs2d.replay_buffer import ReplayBuffer
-from .env import Lift2DEnv
 from .teleop import TeleopController
 import dataclasses
 import json
 
 
-def _print_help():
+def _print_help(env_id):
     print("=" * 58)
-    print("  2D Lift Env — Teleop Demo")
+    print(f" {env_id} — Teleop Demo")
     print("  Left-click drag   : move gripper toward cursor")
     print("  Right click       : toggle gripper open / closed")
     print("  ↑ ↓ ← → (additive): also move gripper")
@@ -24,26 +25,36 @@ def _print_help():
     print("=" * 58)
 
 
+
+def main(env_id="Lift2D-v0"):
+    """Entry point for `python -m envs2d.<task>`; CLI options as in _cli."""
+    _cli(default_map={"env_id": env_id})
+    
+    
 @click.command()
-@click.option("-o", "--output", default=None, required=False,
-              help="Path to zarr replay buffer. Omit to run without recording.")
+@click.option("--env-id", default="Lift2D-v0", show_default=True, help="registered Gymnasium id")
+@click.option("-o", "--output", default=None, required=False, help="Path to zarr replay buffer. Omit to run without recording.")
 @click.option("--render-size", default=96, type=int, show_default=True)
 @click.option("--window", default=512, type=int, show_default=True)
-def main(output, render_size, window):
-    env = Lift2DEnv(render_size=render_size, window_size=window, render_action=True)
+def _cli(env_id, output, render_size, window):
+    env = gym.make(env_id, render_size=render_size, window_size=window, render_action=True).unwrapped
     clock = pygame.time.Clock()
-    # plan_idx = 0  # not needed anymore
-    _print_help()
+    _print_help(env_id)
 
     try:
         while True:                       # one iteration == one episode
             if output is not None:
                 replay_buffer = ReplayBuffer.create_from_path(output, mode='a')
-                cfg_json = json.dumps(dataclasses.asdict(env.cfg))
-                saved = replay_buffer.root["meta"].attrs.get("env_config")
-                if saved is not None and saved != cfg_json:
-                    raise click.ClickException(f"{output} was recorded with a different Lift2DConfig")
-                replay_buffer.root["meta"].attrs["env_config"] = cfg_json
+                attrs = replay_buffer.root["meta"].attrs
+                cfg = dataclasses.asdict(env.cfg)
+                saved_cfg = attrs.get("env_config")
+                saved_id = attrs.get("env_name", "Lift2D-v0" if saved_cfg else None)  # pre-env_name buffers are Lift2D
+                if saved_id is not None and saved_id != env_id:
+                    raise click.ClickException(f"{output} was recorded with {saved_id}, not {env_id}")
+                if saved_cfg is not None and json.loads(saved_cfg) != cfg:    # dict compare: field order may differ
+                    raise click.ClickException(f"{output} was recorded with a different {type(env.cfg).__name__}")
+                attrs["env_name"] = env_id
+                attrs["env_config"] = json.dumps(cfg)   
                 seed = replay_buffer.n_episodes
                 print(f"Episode count: {seed}")
             else:
@@ -53,7 +64,7 @@ def main(output, render_size, window):
 
             controller = TeleopController(env.cfg, env.gripper.base.position)
             episode, retry, done = [], False, False
-            caption = f"Lift2D  episode:{seed}" if replay_buffer is not None else "Lift2D"
+            caption = f"{env_id}  episode:{seed}" if replay_buffer is not None else env_id
             pygame.display.set_caption(caption)
 
             while not done:
@@ -68,7 +79,7 @@ def main(output, render_size, window):
 
                 # Save into buffer before next step
                 if replay_buffer is not None:
-                    state_vec = np.concatenate([info["pos_agent"], info["block_pose"]])
+                    state_vec = np.concatenate([info["pos_agent"], info["object_poses"].ravel()])
                     episode.append({"img": img,
                                     "state": np.float32(state_vec),
                                     "gripper": np.float32([info["gripper_gap"]]),
@@ -94,7 +105,6 @@ def main(output, render_size, window):
             if not retry and replay_buffer is not None and len(episode) > 0:
                 data_dict = {k: np.stack([x[k] for x in episode]) for k in episode[0]}
                 replay_buffer.add_episode(data_dict, compressors="disk")
-                # plan_idx += 1
                 print(f"Saved episode {seed}  ({len(episode)} steps)")
             elif retry:
                 print("Retrying episode...")

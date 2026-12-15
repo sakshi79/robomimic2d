@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pygame
 
-from .config import Lift2DConfig
+from .config import BaseConfig
 
 
 class TeleopController:

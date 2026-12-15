@@ -1,4 +1,4 @@
-from .demo import main
+from envs2d.core.demo import main
 
 if __name__ == "__main__":
-    main()
+    main(env_id="Lift2D-v0")
