@@ -48,6 +48,8 @@ The reward structure matches [RoboMimic's Lift task](https://robomimic.github.io
 
 All physics parameters are exposed via `Lift2DConfig`. You can change gravity, friction, block mass, gripper geometry, control frequency and more to suit your experiment.
 
+Shared physics parameters (arena, gripper, block, control) live in `BaseConfig`; each task subclasses it with its own success parameters (e.g. `Lift2DConfig.lift_threshold`). You can change gravity, friction, block mass, gripper geometry, control frequency and more to suit your experiment.
+
 ## Quick Start
 
 ```bash
@@ -73,9 +75,11 @@ python -m envs2d.lift2d
 
 ```bash
 python -m envs2d.lift2d -o data/lift.zarr
+# any registered task:
+python -m envs2d.core.demo --env-id Lift2D-v0 -o data/lift.zarr
 ```
 
-An episode ends automatically once the block has stayed lifted for `success_hold_steps` consecutive control steps (default 30, i.e. 3 s at 10 Hz), or when you press `S` / Enter. Ended episodes are appended to the zarr replay buffer; `R` discards the current episode and `Q` quits without saving it. Recording resumes from the existing episode count, and episode *i* is seeded with `i` so its initial layout is reproducible. Each step stores `img` (render, without the HUD), `state` (gripper xy + block x, y, θ), `gripper` (finger gap), `action` (target x, target y, grip), and `states`, the full 27-value simulator state (positions, velocities, grip and grasp joint). The buffer also saves the `Lift2DConfig`. Options: `--render-size` (default 96), `--window` (default 512).
+An episode ends automatically once the task's success condition has held for `success_hold_steps` consecutive control steps (default 30, i.e. 3 s at 10 Hz), or when you press `S` / Enter. Ended episodes are appended to the zarr replay buffer; `R` discards the current episode and `Q` quits without saving it. Recording resumes from the existing episode count, and episode *i* is seeded with `i` so its initial layout is reproducible. Each step stores `img` (render, without the HUD), `state` (gripper xy + x, y, θ of each object), `gripper` (finger gap), `action` (target x, target y, grip), and `states`, the full simulator state: 21 gripper values (positions, velocities, grip, grasp joint) plus 6 per object (27 for Lift2D). The buffer also saves the env id and its config, and refuses to append episodes recorded with a different task or config. Options: `--render-size` (default 96), `--window` (default 512).
 
 See the [docs](https://sakshi79.github.io/robomimic2d-site/docs/demonstrations/) for more details.
 
@@ -92,11 +96,43 @@ obs, info = env.reset(seed=0) # obs['image']: (3,96,96), obs['agent_pos']: (2,)
 for step in range(1000):
     action = policy(obs)      # [target_x, target_y, grip]
     obs, reward, terminated, truncated, info = env.step(action)
-    # info: pos_agent, vel_agent, block_pose, grasped, grip, gripper_gap, n_contacts
+    # info: pos_agent, vel_agent, object_poses (n,3), grasped, grasped_idx, grip, gripper_gap, n_contacts, success
     if terminated or truncated:
         obs, info = env.reset()
 ```
-`terminated` is True once the block has been held lifted for `success_hold_steps`; `truncated` is True after `max_episode_steps`. Actions are in pixel coordinates; for RL, wrap with `gymnasium.wrappers.RescaleAction(env, -1.0, 1.0)`.
+`terminated` is True once the task's success condition has held for `success_hold_steps`; `truncated` is True after `max_episode_steps`. Actions are in pixel coordinates; for RL, wrap with `gymnasium.wrappers.RescaleAction(env, -1.0, 1.0)`.
+
+### robomimic Interface
+
+`EnvGym2D` implements robomimic's `EnvBase`, so robomimic tooling (`RolloutPolicy`, `FrameStackWrapper`, dataset playback) works directly. Observations and actions use the dataset's units (meters, displacement actions, binary grip).
+
+```python
+from robomimic.envs.wrappers import FrameStackWrapper
+from envs2d.envs.env_gym import EnvGym2D
+
+env = FrameStackWrapper(EnvGym2D("Lift2D-v0"), num_frames=2)
+env.env.seed = 0            # robomimic's reset() takes no arguments
+obs = env.reset()
+```
+
+### Adding a Task
+
+Every task subclasses `Env2DBase` (`envs2d/envs/env_base.py`), which handles the gripper, arena, stepping, state save/restore and rendering. A task implements three hooks:
+
+```python
+class MyTaskEnv(Env2DBase):
+    config_cls = MyTaskConfig            # subclass of BaseConfig
+    caption = "My Task"
+
+    def _build_task(self):               # add objects (self.add_object) and static geometry
+        ...
+    def _sample_init(self, rng):         # initial layout [gx, gy, x0, y0, x1, y1, ...]
+        ...
+    def _check_success(self) -> bool:    # success predicate, checked every control step
+        ...
+```
+
+Then register it in `envs2d/__init__.py` and add a `__main__.py` that calls `envs2d.core.demo.main(env_id="MyTask-v0")`.
 
 ### Replay Buffer
 
@@ -124,6 +160,7 @@ Policies are trained with [robomimic](https://robomimic.github.io/) v0.5.0 and e
 | Diffusion Policy (U-Net) | ✓ | ✓ |
 
 **Observations:** low-dim uses `agent_pos` (2), `block_pose` (2), `block_angle` (1) and `gripper` (1, finger gap), in meters. Image uses `image` (96×96 RGB, random-cropped to 84×84, ResNet-18 + spatial softmax), `agent_pos` and `gripper`.
+Datasets also include `object` (x, y, θ of every object), the robomimic-standard key for multi-object tasks.
 
 **Actions:** Cartesian displacements in meters from the gripper's current position, plus a binary grip; min-max normalized to [-1, 1] by robomimic. At rollout, eval_policy.py converts them back to absolute pixel targets.
 
@@ -158,6 +195,8 @@ Training runs `--num-epochs` × 100 gradient steps (default 300 → 30k steps). 
 
 **Logging:** as in Diffusion Policy, each run logs to one wandb run (project `robomimic2d`, grouped across seeds): robomimic logs training curves, and `eval_policy.py` adds `test/mean_score` per checkpoint plus rollout videos. The same metrics go offline to `logs.json.txt` (one JSON object per epoch) and `videos/` in the run directory. Runs trained without wandb can be backfilled from their TensorBoard logs with `python -m scripts.sync_wandb --run runs/lift2d`.
 
+`zarr_to_robomimic.py` reads the task and config from the buffer, and `eval_policy.py` rebuilds the env from the checkpoint's metadata, so the same pipeline works for every task.
+
 ### Results
 
 Success rate (%) on 50 held-out seeds, mean ± std over training seeds 1, 2 and 3. Policies are trained on 26 teleoperated demos (24 train, 2 validation) and predict the gripper's displacement in meters plus a binary grip. Each run trains for 300 epochs (30k gradient steps) and is evaluated every 25 epochs. *Best* is each seed's best checkpoint; *last* is epoch 300.
@@ -179,19 +218,26 @@ Learning curves, per-checkpoint numbers and rollout videos are on the [project s
 
 ```
 envs2d/
-├── __init__.py
+├── __init__.py           # Gymnasium registration of all tasks
+├── envs/
+│   ├── env_base.py       # Env2DBase (gymnasium.Env): shared step/reset/state/render; tasks implement 3 hooks
+│   ├── env_gym.py        # EnvGym2D: robomimic EnvBase adapter
+│   └── wrappers.py       # RobomimicIOWrapper: env units ↔ robomimic units
+├── core/
+│   ├── config.py         # BaseConfig: shared physics/rendering/control params
+│   ├── physics.py        # Pymunk space, walls, blocks, contact counting
+│   ├── gripper.py        # Parallel-jaw gripper: force-limited base, jaw motors, contact-based grasp
+│   ├── render.py         # Pygame renderer (human + rgb_array modes)
+│   ├── teleop.py         # Mouse/keyboard teleoperation controller
+│   ├── demo.py           # Teleop + recording CLI (--env-id)
+│   └── robomimic_io.py   # obs/action conversions (pixels ↔ meters, absolute ↔ delta)
 ├── lift2d/
-│   ├── env.py          # Lift2DEnv (gymnasium.Env) — step, reset, obs, reward
-│   ├── physics.py      # Pymunk space, walls, block, contact counting
-│   ├── gripper.py      # Parallel-jaw gripper: force-limited dynamic base, jaw motors, contact-based grasp
-│   ├── config.py       # Lift2DConfig — all tunable physics/rendering/control params
-│   ├── render.py       # Pygame renderer (human + rgb_array modes)
-│   ├── teleop.py       # Mouse/keyboard teleoperation controller
-│   └── demo.py         # CLI entry point for interactive + recording
-├── replay_buffer.py    # Zarr-backed episodic replay buffer with chunking/compression
-└── pymunk_override.py  # Pymunk rendering utilities
+│   ├── config.py         # Lift2DConfig(BaseConfig)
+│   └── env.py            # Lift2DEnv(Env2DBase)
+├── replay_buffer.py      # Zarr-backed episodic replay buffer with chunking/compression
+└── pymunk_override.py    # Pymunk rendering utilities
 scripts/
-├── zarr_to_robomimic.py  # zarr replay buffer → robomimic hdf5
+├── zarr_to_robomimic.py  # zarr replay buffer → robomimic hdf5 (any task)
 ├── make_configs.py       # robomimic configs for each policy × observation type
 └── eval_policy.py        # Gymnasium rollouts on held-out seeds, success-rate table
 ```
@@ -210,6 +256,7 @@ scripts/
 - [ ] pip-installable package (`pip install robomimic2d`)
 - [ ] Domain randomization (object size, mass, friction)
 - [x] Gymnasium `register()` integration
+- [x] Modular task API (`Env2DBase`) and robomimic `EnvBase` adapter
 
 ## Tech Stack
 

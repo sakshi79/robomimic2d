@@ -15,7 +15,7 @@ class TeleopController:
 
     KEY_STEP = 8.0
 
-    def __init__(self, cfg: Lift2DConfig, base_pos):
+    def __init__(self, cfg: BaseConfig, base_pos):
         self.cfg = cfg
         self.tx = float(base_pos[0])
         self.ty = float(base_pos[1])
