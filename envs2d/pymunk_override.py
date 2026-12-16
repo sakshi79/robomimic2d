@@ -197,11 +197,15 @@ class DrawOptions(pymunk.SpaceDebugDrawOptions):
         outline_color: SpaceDebugColor,
         fill_color: SpaceDebugColor,
     ) -> None:
+        # Draw exactly within the shape: border colour over the true outline, lighter fill inset by `border`.
+        # (Stroking the edges would spill half the stroke outside, so touching shapes would look overlapped.)
+        border = 2
         ps = [to_pygame(v, self.surface) for v in verts]
-        ps += [ps[0]]
-
-        radius = 2
-        pygame.draw.polygon(self.surface, light_color(fill_color).as_int(), ps)
+        pygame.draw.polygon(self.surface, fill_color.as_int(), ps)
+        inner = _inset(verts, border)
+        if inner is not None:
+            pygame.draw.polygon(self.surface, light_color(fill_color).as_int(),
+                                [to_pygame(v, self.surface) for v in inner])
 
         if radius > 0:
             for i in range(len(verts)):
@@ -215,6 +219,23 @@ class DrawOptions(pymunk.SpaceDebugDrawOptions):
         p = to_pygame(pos, self.surface)
         pygame.draw.circle(self.surface, color.as_int(), p, round(size), 0)
 
+
+def _inset(verts: Sequence[Tuple[float, float]], d: float):
+    """Shrink a convex polygon by moving every edge inward by d. None if it would vanish."""
+    p = np.asarray(verts, dtype=np.float64)
+    q = np.roll(p, -1, axis=0)
+    area2 = np.sum(p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1])     # signed: winding direction
+    e = q - p
+    length = np.linalg.norm(e, axis=1, keepdims=True)
+    if area2 == 0 or np.any(length < 2 * d):
+        return None
+    n = np.stack([-e[:, 1], e[:, 0]], axis=1) / length * np.sign(area2)   # inward unit normals
+    a, da = p + d * n, e                                          # edge i, moved inward: a + t·da
+    b, db = np.roll(a, 1, axis=0), np.roll(da, 1, axis=0)         # previous edge
+    cross = db[:, 0] * da[:, 1] - db[:, 1] * da[:, 0]
+    t = ((a - b)[:, 0] * da[:, 1] - (a - b)[:, 1] * da[:, 0]) / cross
+    return b + t[:, None] * db                                    # new vertex i = prev edge ∩ edge i
+    
 
 def get_mouse_pos(surface: pygame.Surface) -> Tuple[int, int]:
     """Get position of the mouse pointer in pymunk coordinates."""

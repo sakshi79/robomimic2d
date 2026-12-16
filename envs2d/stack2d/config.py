@@ -13,7 +13,7 @@ class Stack2DConfig(BaseConfig):
     block_b_color: str = "MediumSeaGreen"        
 
     # slot: two static walls on the floor, placed at a random x each episode
-    slot_width: float = 90.0    # inner width; a fully open gripper spans 2x(finger_offset_open + finger_width) = 112
+    slot_width: float = 80.0    # inner width; a fully open gripper spans 2x(finger_offset_open + finger_width) = 112
     wall_height: float = 40.0
     wall_radius: float = 3.0     # walls are 2x(wall_radius) thick
     wall_friction: float = 0.5
