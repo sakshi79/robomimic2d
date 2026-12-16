@@ -142,8 +142,11 @@ class Gripper:
     def drive_fingers(self):
         cfg = self.cfg
         slide = cfg.finger_offset_closed if self.grip_closed else cfg.finger_offset_open
-        self.left_motor.anchor_a = self._finger_anchor(-1.0, slide)
-        self.right_motor.anchor_a = self._finger_anchor(1.0, slide)
+        # closed: squeeze with the physics-derived grip force; open: hold the fingers firmly with max (available motor) force
+        force = cfg.max_grip_force if self.grip_closed else cfg.max_drive_force
+        for motor, sign in ((self.left_motor, -1.0), (self.right_motor, 1.0)):
+            motor.anchor_a = self._finger_anchor(sign, slide)
+            motor.max_force = force
           
 
     def _is_squeezing(self, finger: pymunk.Body, block_shape: pymunk.Shape, inward: Vec2d) -> bool:
