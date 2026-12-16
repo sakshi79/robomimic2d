@@ -18,21 +18,22 @@ from envs2d.envs.env_base import OBJ_STATE_DIM
 from envs2d.core.robomimic_io import to_robomimic_obs, to_policy_action
 
 
-def replay_tol(state_dim):
-    """Replay tolerance per state value (layout: Gripper.get_state, then 6 values per object).
+def replay_tol(state_dim, task_state_dim=0):
+    """Replay tolerance per state value (layout: Gripper.get_state, 6 values per object, task state).
     Pymunk can't restore its contact cache, so while a block is squeezed a replayed step differs from
     the recording by up to ~0.01 px, ~0.04 px/s and ~5e-4 rad; a 3-5% physics change shows up as 0.1+ px."""
     k = Gripper.STATE_DIM
-    n_objects = (state_dim - k) // OBJ_STATE_DIM
-    tol = np.full(k + OBJ_STATE_DIM * n_objects, 0.1)   # positions and grasp anchors (px)
-    tol[[4, 5, 8, 9, 12, 13]] = 1.0                     # gripper velocities (px/s)
-    tol[20] = 0.01                                      # gear phase (rad)
-    tol[[14, 15]] = 0.0                                 # grip command, grasped slot: must match exactly
+    n_objects = (state_dim - k - task_state_dim) // OBJ_STATE_DIM
+    tol = np.full(state_dim, 0.1)             # positions and grasp anchors (px)
+    tol[[4, 5, 8, 9, 12, 13]] = 1.0           # gripper velocities (px/s)
+    tol[20] = 0.01                            # gear phase (rad)
+    tol[[14, 15]] = 0.0                       # grip command, grasped slot: must match exactly
     for i in range(n_objects):
         o = k + OBJ_STATE_DIM * i
-        tol[[o+3, o+4]] = 1.0                           # object velocity (px/s)
-        tol[o+2] = 0.01                                 # object angle (rad)
-        tol[o+5] = 0.1                                  # object angular velocity (rad/s)
+        tol[[o+3, o+4]] = 1.0                 # object velocity (px/s)
+        tol[o+2] = 0.01                       # object angle (rad)
+        tol[o+5] = 0.1                        # object angular velocity (rad/s)
+    tol[state_dim - task_state_dim:] = 0.0    # static task geometry: must match exactly
     return tol
 
 
@@ -54,7 +55,7 @@ def main(zarr_path, hdf5_path):
             ep = buf.get_episode(i)
             states, env_actions = ep["states"][:], ep["action"][:].astype(np.float32)
             T = len(states)
-            tol = replay_tol(states.shape[1])
+            tol = replay_tol(states.shape[1], env.TASK_STATE_DIM)
             obs_seq, success_seq, actions = [], [], []
             for t in range(T):
                 o, info = env.reset_to(states[t])

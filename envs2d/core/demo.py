@@ -79,7 +79,7 @@ def _cli(env_id, output, render_size, window):
 
                 # Save into buffer before next step
                 if replay_buffer is not None:
-                    state_vec = np.concatenate([info["pos_agent"], info["object_poses"].ravel()])
+                    state_vec = np.concatenate([info["pos_agent"], info["object_poses"].ravel(), info["task_state"]])
                     episode.append({"img": img,
                                     "state": np.float32(state_vec),
                                     "gripper": np.float32([info["gripper_gap"]]),

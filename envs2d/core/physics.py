@@ -4,6 +4,7 @@ Simulation layer: pymunk space, arena walls, block, contact counting.
 
 from __future__ import annotations
 import pygame 
+import numpy as np
 import pymunk
 from pymunk.vec2d import Vec2d
 
@@ -31,11 +32,12 @@ def add_walls(space: pymunk.Space, size: float, thickness: float = 3.0):
 
 def make_block(space: pymunk.Space, cfg: BaseConfig, position, size=None, mass=None, color="Tomato"):
     size = cfg.block_size if size is None else size
+    w,h = (size, size) if np.isscalar(size) else size
     mass = cfg.block_mass if mass is None else mass
-    inertia = pymunk.moment_for_box(mass, (size, size))
+    inertia = pymunk.moment_for_box(mass, (w,h))
     body = pymunk.Body(mass, inertia)
     body.position = Vec2d(*position)
-    shape = pymunk.Poly.create_box(body, (size, size))
+    shape = pymunk.Poly.create_box(body, (w, h))
     shape.friction = cfg.block_friction
     shape.elasticity = 0.05
     shape.color = pygame.Color(color)

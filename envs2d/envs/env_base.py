@@ -4,6 +4,10 @@ A task subclass sets `config_cls` / `caption` and implements three hooks:
     _build_task()          add graspable objects (self.add_object) and any static task geometry
     _sample_init(rng)      initial layout [gx, gy, x0, y0, x1, y1, ...] (gripper, then each object)
     _check_success()       task success predicate, evaluated after every control step
+
+Tasks whose static geometry changes per episode (e.g. a randomly placed slot) also set
+TASK_STATE_DIM and implement _get_task_state / _set_task_state (positions in px); that state is
+appended to get_state(), to the reset layout, and reported as info["task_state"].
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ class Env2DBase(gym.Env):
     reward_range = (0.0, 1.0)
     config_cls = BaseConfig
     caption = "RoboMimic2D"
+    TASK_STATE_DIM = 0
 
     def __init__(self, config: BaseConfig | None = None, reset_to_state=None, render_mode: str | None = None, **overrides):
         self.cfg = config if config is not None else self.config_cls(**overrides)
@@ -62,6 +67,12 @@ class Env2DBase(gym.Env):
     def _check_success(self) -> bool:
         raise NotImplementedError 
 
+    def _get_task_state(self) -> np.ndarray:
+        return np.zeros(0)
+
+    def _set_task_state(self, s):
+        pass
+
     def is_success(self) -> bool:
         return self._check_success()
 
@@ -94,13 +105,14 @@ class Env2DBase(gym.Env):
 
     def get_state(self) -> np.ndarray:
         obj = [[*b.position, b.angle, *b.velocity, b.angular_velocity] for b in self.objects]
-        return np.concatenate([self.gripper.get_state(), np.ravel(obj)])
+        return np.concatenate([self.gripper.get_state(), np.ravel(obj), self._get_task_state()])
 
     def reset_to(self, state):
         """ Restore a get_state() vector exactly, without stepping physics."""
         if self.space is None:
             self._setup()
         s, k = np.asarray(state, dtype=np.float64), Gripper.STATE_DIM
+        self._set_task_state(s[k + OBJ_STATE_DIM * len(self.objects):])
         for i, b in enumerate(self.objects):
             o = s[k + OBJ_STATE_DIM * i: k + OBJ_STATE_DIM * (i+1)]
             b.position, b.angle = Vec2d(*o[0:2]), float(o[2])
@@ -123,7 +135,9 @@ class Env2DBase(gym.Env):
         return self._get_obs(), self._get_info()
 
     def _set_state(self, state):
-        """Place gripper and objects from a layout [gx, gy, x0, y0, ...] and settle one substep."""
+        """Place gripper, objects and task geometry from a layout [gx, gy, x0, y0, ..., task_state]
+        and settle one substep."""
+        self._set_task_state(np.asarray(state[2 + 2*len(self.objects):], dtype=np.float64))
         self.gripper.set_pose((float(state[0]), float(state[1])))
         for b, (x,y) in zip(self.objects, np.reshape(state[2:2 + 2*len(self.objects)], (-1,2))):
             b.position = Vec2d(float(x), float(y))
@@ -185,6 +199,7 @@ class Env2DBase(gym.Env):
             "grip": float(self.gripper.grip_value),
             "gripper_gap": float(self.gripper.right.position.x - self.gripper.left.position.x),
             "n_contacts": int(np.ceil(self.contacts.n / n_steps)),
+            "task_state": np.asarray(self._get_task_state(), dtype=np.float32),
             "success": self._success_steps > 0,
         }
 
