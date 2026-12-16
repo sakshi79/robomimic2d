@@ -4,7 +4,7 @@ A lightweight 2D simulation benchmark for robot manipulation research, built on 
 
 RoboMimic2D provides fast-iteration 2D environments that mirror the task structure of [RoboMimic](https://robomimic.github.io/) — without the overhead of full 3D physics simulators. Built with **Pymunk** for rigid-body physics and **Pygame** for rendering, it enables rapid prototyping and evaluation of manipulation policy architectures (imitation learning, diffusion policies, reinforcement learning) in seconds rather than hours.
 
-> **Status:** Active development. Lift2D and policy baselines are released; more tasks and a pip-installable package coming soon.
+> **Status:** Active development. Lift2D and policy baselines and Stack2D are released; more tasks and a pip-installable package coming soon.
 
 <p align="center">
   <img src="assets/lift2d_demo.gif" width="400" alt="Lift2D environment demo"/>
@@ -27,8 +27,9 @@ This makes it ideal for:
 | Environment | Task | Observation Space | Action Space |
 |---|---|---|---|
 | **Lift2D** | Reach, grasp, and lift a block above a height threshold | `image` (3×96×96 float), `agent_pos` (2,) | Target x, target y, grip ∈ [-1, 1] |
+| **Stack2D** | Pick up two blocks and stack them inside a randomly placed slot (either order) | `image` (3×96×96 float), `agent_pos` (2,) | Target x, target y, grip ∈ [-1, 1] |
 
-*More environments (Push2D, Stack2D, PickPlace2D) in development.*
+*More environments (Push2D, PickPlace2D) in development.*
 
 ### Lift2D Details
 
@@ -36,19 +37,24 @@ The reward structure matches [RoboMimic's Lift task](https://robomimic.github.io
 
 **Physics:**
 - Rigid-body dynamics via [Pymunk](http://www.pymunk.org/) (Chipmunk2D) with tuned solver iterations for stiff contact
-
-- Parallel-jaw gripper: dynamic base pulled toward the target by a force-limited joint, dynamic fingers on rails driven by a force-limited jaw motor. 
-
+- Parallel-jaw gripper: dynamic base pulled toward the target by a force-limited joint, dynamic fingers on rails driven by a jaw motor. Closing squeezes with the computed grip force; while open, the fingers are held firmly at the open stop, so pushing a block sideways doesn't close them.
 - Contact-based grasp: Both fingers pressing the block side-on and stalled → a grasp joint capped at the friction budget (2μF) holds it. Grasp breaks on release or slip
-
-
 - **Grip force is computed as:** `F = safety_factor × m×g / (2μ)`, where μ = finger_friction × block_friction (Pymunk's product rule). The gripper can only hold the block if friction forces balance gravity
 - Grasp state machine: both fingers must stall against the block with grip closed → `grasped=True`. Grasp breaks on release
 - Coefficients, solver parameters and constraints tuned for realistic contact behavior
 
-All physics parameters are exposed via `Lift2DConfig`. You can change gravity, friction, block mass, gripper geometry, control frequency and more to suit your experiment.
-
 Shared physics parameters (arena, gripper, block, control) live in `BaseConfig`; each task subclasses it with its own success parameters (e.g. `Lift2DConfig.lift_threshold`). You can change gravity, friction, block mass, gripper geometry, control frequency and more to suit your experiment.
+
+### Stack2D Details
+
+Two identical blocks (A red, B green) and a slot, two static walls on the floor, start at random x positions on every reset; both blocks may start on the same side of the slot. The task is to place both blocks in the slot, one on top of the other, in either order.
+
+- **Slot:** its inner width is `block_w + 2·finger_width + 2·slot_clearance`, so the gripper fits inside while holding a block. Blocks are lowered in rather than dropped, and the fingers keep each block centred. The walls have low friction (`wall_friction`) so fingers and blocks slide past them instead of jamming.
+- **Layout:** every block starts at least an open gripper's half-width (plus `layout_margin`) from the slot walls, the other block and the arena walls, so it can always be grasped.
+- **Success:** both blocks inside the slot, one above the other (centres more than `stack_tol · block_h` apart vertically), touching, and the gripper holding neither. The episode terminates once this holds for `success_hold_steps`; `max_episode_steps` is 1000.
+- **Slot position:** the slot's x is part of the simulator state and is available to policies as the low-dim `task` observation (meters).
+
+All parameters are in `Stack2DConfig`.
 
 ## Quick Start
 
@@ -59,6 +65,7 @@ pip install -r requirements.txt
 
 # Interactive teleoperation
 python -m envs2d.lift2d
+python -m envs2d.stack2d
 ```
 
 **Controls:**
@@ -79,7 +86,7 @@ python -m envs2d.lift2d -o data/lift.zarr
 python -m envs2d.core.demo --env-id Lift2D-v0 -o data/lift.zarr
 ```
 
-An episode ends automatically once the task's success condition has held for `success_hold_steps` consecutive control steps (default 30, i.e. 3 s at 10 Hz), or when you press `S` / Enter. Ended episodes are appended to the zarr replay buffer; `R` discards the current episode and `Q` quits without saving it. Recording resumes from the existing episode count, and episode *i* is seeded with `i` so its initial layout is reproducible. Each step stores `img` (render, without the HUD), `state` (gripper xy + x, y, θ of each object), `gripper` (finger gap), `action` (target x, target y, grip), and `states`, the full simulator state: 21 gripper values (positions, velocities, grip, grasp joint) plus 6 per object (27 for Lift2D). The buffer also saves the env id and its config, and refuses to append episodes recorded with a different task or config. Options: `--render-size` (default 96), `--window` (default 512).
+An episode ends automatically once the task's success condition has held for `success_hold_steps` consecutive control steps (default 30, i.e. 3 s at 10 Hz), or when you press `S` / Enter. Ended episodes are appended to the zarr replay buffer; `R` discards the current episode and `Q` quits without saving it. Recording resumes from the existing episode count, and episode *i* is seeded with `i` so its initial layout is reproducible. Each step stores `img` (render, without the HUD), `state` (gripper xy, x, y, θ of each object, then any task state such as the slot's x), `gripper` (finger gap), `action` (target x, target y, grip), and `states`, the full simulator state: 21 gripper values (positions, velocities, grip, grasp joint), 6 per object, then the task state (27 values for Lift2D, 34 for Stack2D). The buffer also saves the env id and its config, and refuses to append episodes recorded with a different task or config. Options: `--render-size` (default 96), `--window` (default 512).
 
 See the [docs](https://sakshi79.github.io/robomimic2d-site/docs/demonstrations/) for more details.
 
@@ -131,7 +138,7 @@ class MyTaskEnv(Env2DBase):
     def _check_success(self) -> bool:    # success predicate, checked every control step
         ...
 ```
-
+If the task's static geometry changes per episode (like Stack2D's slot), also set `TASK_STATE_DIM` and implement `_get_task_state()` / `_set_task_state()`. That state is saved in `get_state()`, restored by `reset_to()`, returned as `info["task_state"]`, and exposed to robomimic as the `task` observation.
 Then register it in `envs2d/__init__.py` and add a `__main__.py` that calls `envs2d.core.demo.main(env_id="MyTask-v0")`.
 
 ### Replay Buffer
@@ -159,7 +166,7 @@ Policies are trained with [robomimic](https://robomimic.github.io/) v0.5.0 and e
 | BC-VAE | ✓ | ✓ |
 | Diffusion Policy (U-Net) | ✓ | ✓ |
 
-**Observations:** low-dim uses `agent_pos` (2), `block_pose` (2), `block_angle` (1) and `gripper` (1, finger gap), in meters. Image uses `image` (96×96 RGB, random-cropped to 84×84, ResNet-18 + spatial softmax), `agent_pos` and `gripper`.
+**Observations** (all positions in meters): low-dim policies use `agent_pos` (2), `gripper` (1, finger gap) and the task's object state: `block_pose` (2) + `block_angle` (1) for Lift2D, and `object` (6: x, y, θ of both blocks) + `task` (1: slot x) for Stack2D. Image policies use `image` (96×96 RGB, random-cropped to 84×84, ResNet-18 + spatial softmax), `agent_pos` and `gripper`.
 Datasets also include `object` (x, y, θ of every object), the robomimic-standard key for multi-object tasks.
 
 **Actions:** Cartesian displacements in meters from the gripper's current position, plus a binary grip; min-max normalized to [-1, 1] by robomimic. At rollout, eval_policy.py converts them back to absolute pixel targets.
@@ -179,8 +186,8 @@ python -m robomimic.scripts.setup_macros   # then set WANDB_ENTITY in robomimic/
 python -m scripts.zarr_to_robomimic -i data/lift.zarr -o data/lift2d.hdf5
 python -m robomimic.scripts.split_train_val --dataset data/lift2d.hdf5 --ratio 0.1
 
-# 2. Generate configs (each policy × {low_dim, image} × training seeds 1, 2, 3)
-python -m scripts.make_configs --dataset data/lift2d.hdf5 --out configs/lift2d --output-dir runs/lift2d
+# 2. Generate configs (each policy × {low_dim, image} × training seeds 1, 2, 3); the task is read from the dataset
+python -m scripts.make_configs --dataset data/lift2d.hdf5          # -> configs/lift2d, runs/lift2d
 
 # 3. Train
 python -m robomimic.scripts.train --config configs/lift2d/diffusion_policy_image_seed1.json
@@ -191,7 +198,7 @@ python -m scripts.eval_policy --run runs/lift2d --summary --episodes 50
 
 Training runs `--num-epochs` × 100 gradient steps (default 300 → 30k steps). robomimic's built-in rollouts are disabled, so `scripts/eval_policy.py` evaluates checkpoints in the Gymnasium env instead.
 
-**Evaluation protocol:** evaluation seeds start at 100000, so they never overlap the demo layouts (seeds 0…N−1). An episode succeeds when `terminated` is True, meaning the block was held lifted for `success_hold_steps`; it fails when truncated at `max_episode_steps`. We report the best success rate across checkpoints and the success rate at the final checkpoint. Per-checkpoint results are saved to `eval.json` in each run directory. Add `--render` to watch rollouts.
+**Evaluation protocol:** evaluation seeds start at 100000, so they never overlap the demo layouts (seeds 0…N−1). An episode succeeds when `terminated` is True, meaning the task's success condition held for `success_hold_steps`; it fails when truncated at `max_episode_steps`. We report the best success rate across checkpoints and the success rate at the final checkpoint. Per-checkpoint results are saved to `eval.json` in each run directory. Add `--render` to watch rollouts.
 
 **Logging:** as in Diffusion Policy, each run logs to one wandb run (project `robomimic2d`, grouped across seeds): robomimic logs training curves, and `eval_policy.py` adds `test/mean_score` per checkpoint plus rollout videos. The same metrics go offline to `logs.json.txt` (one JSON object per epoch) and `videos/` in the run directory. Runs trained without wandb can be backfilled from their TensorBoard logs with `python -m scripts.sync_wandb --run runs/lift2d`.
 
@@ -234,11 +241,14 @@ envs2d/
 ├── lift2d/
 │   ├── config.py         # Lift2DConfig(BaseConfig)
 │   └── env.py            # Lift2DEnv(Env2DBase)
+├── stack2d/
+│   ├── config.py         # Stack2DConfig(BaseConfig): blocks, slot, layout, success
+│   └── env.py            # Stack2DEnv(Env2DBase): random slot as task state
 ├── replay_buffer.py      # Zarr-backed episodic replay buffer with chunking/compression
 └── pymunk_override.py    # Pymunk rendering utilities
 scripts/
 ├── zarr_to_robomimic.py  # zarr replay buffer → robomimic hdf5 (any task)
-├── make_configs.py       # robomimic configs for each policy × observation type
+├── make_configs.py       # robomimic configs for each policy × observation type (task read from the dataset).
 └── eval_policy.py        # Gymnasium rollouts on held-out seeds, success-rate table
 ```
 
@@ -252,7 +262,8 @@ scripts/
 - [x] Gymnasium-compatible API
 - [x] Policy benchmark pipeline via robomimic (BC, BC-RNN, BC-Transformer, Diffusion Policy)
 - [x] Benchmark results
-- [ ] Push2D, Stack2D, PickPlace2D environments
+- [x] Stack2D environment (random slot, two-block stacking)
+- [ ] Push2D, PickPlace2D environments
 - [ ] pip-installable package (`pip install robomimic2d`)
 - [ ] Domain randomization (object size, mass, friction)
 - [x] Gymnasium `register()` integration
