@@ -44,7 +44,7 @@ class BaseConfig:
     grasp_slip_dist: float = 4.0    # grasp breaks when block drifts this far from where it was grasped
 
     # episode: done once the task's success condition holds this many consecutive steps
-    success_hold_steps: int = 60  # consecutive lifted control steps before done (6 s at 10 Hz)
+    success_hold_steps: int = 30  # consecutive lifted control steps before done (3 s at 10 Hz)
     max_episode_steps: int = 400     # control steps before truncation (40 s at 10 Hz); must exceed success_hold_steps
 
     # control params

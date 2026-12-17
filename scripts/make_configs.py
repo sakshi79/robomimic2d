@@ -28,19 +28,19 @@ CROP = 84
 # Low-dim observation keys per task (all in meters, see envs2d/core/robomimic_io.py). Image policies use
 # agent_pos + gripper + image for every task.
 LOW_DIM_KEYS = {
-    "Lift2D-v0":  ["agent_pos", "block_pose", "block_angle", "gripper"],
-    "Stack2D-v0": ["agent_pos", "object", "task", "gripper"],      # object: both blocks; task: slot x
+    "lift2d":  ["agent_pos", "block_pose", "block_angle", "gripper"],
+    "stack2d": ["agent_pos", "object", "task", "gripper"],      # object: both blocks; task: slot x
 }
 
 
 def task_of(dataset):
-    """env_name stored by zarr_to_robomimic, e.g. 'Stack2D-v0', and its run prefix, e.g. 'stack2d'."""
+    """env_name stored by zarr_to_robomimic, e.g. 'Stack2D' or 'Stack2D-v0', and its task, e.g. 'stack2d'."""
     with h5py.File(dataset, "r") as f:
         env_name = json.loads(f["data"].attrs["env_args"])["env_name"]
     return env_name, env_name.split("-")[0].lower()
 
 
-def make_config(algo, modality, dataset, output_dir, num_epochs, seed):
+def make_config(algo, modality, dataset, output_dir, num_epochs, seed, batch_size):
     env_name, prefix = task_of(dataset)
     config = config_factory("diffusion_policy" if algo == "diffusion_policy" else "bc")
     with config.values_unlocked():
@@ -60,14 +60,15 @@ def make_config(algo, modality, dataset, output_dir, num_epochs, seed):
         config.train.hdf5_filter_key = "train"
         config.train.action_config = {"actions": {"normalization": "min_max"}}   # Cartesian deltas (m) + binary grip -> [-1, 1]
         config.train.num_epochs = num_epochs           # 1 epoch = experiment.epoch_every_n_steps (100) grad steps
+        config.train.batch_size = batch_size
 
         obs = config.observation.modalities.obs
         if modality == "low_dim":
-            obs.low_dim = ["agent_pos", "block_pose", "block_angle", "gripper"]
+            obs.low_dim = LOW_DIM_KEYS[prefix]
             obs.rgb = []
             config.train.hdf5_normalize_obs = True     # positions in meters -> zero mean, unit std (stats saved in ckpt)
         else:
-            obs.low_dim = LOW_DIM_KEYS[env_name]
+            obs.low_dim = ["agent_pos", "gripper"]
             obs.rgb = ["image"]
             config.observation.encoder.rgb.core_kwargs = RGB_CORE_KWARGS
             config.observation.encoder.rgb.obs_randomizer_class = "CropRandomizer"
@@ -104,9 +105,10 @@ def make_config(algo, modality, dataset, output_dir, num_epochs, seed):
 @click.option("--out", "out_dir", default=None, help="config dir [default: configs/<task>]")
 @click.option("--output-dir", default=None, help="where robomimic writes logs/checkpoints [default: runs/<task>]")
 @click.option("--num-epochs", default=300, type=int, show_default=True)
+@click.option("--batch-size", default=100, type=int, show_default=True, help="samples per gradient step")
 @click.option("--algos", default=",".join(ALGOS), show_default=True, help="comma-separated subset of policies")
 @click.option("--seeds", default="1,2,3", show_default=True, help="comma-separated training seeds")
-def main(dataset, out_dir, output_dir, num_epochs, algos, seeds):
+def main(dataset, out_dir, output_dir, num_epochs, batch_size, algos, seeds):
     _, prefix = task_of(dataset)
     out_dir = out_dir or os.path.join("configs", prefix)
     output_dir = output_dir or os.path.join("runs", prefix)
@@ -116,7 +118,7 @@ def main(dataset, out_dir, output_dir, num_epochs, algos, seeds):
             assert algo in ALGOS, f"unknown policy {algo}; choose from {ALGOS}"
             for modality in MODALITIES:
                 path = os.path.join(out_dir, f"{algo}_{modality}_seed{seed}.json")
-                make_config(algo, modality, dataset, output_dir, num_epochs, seed).dump(path)
+                make_config(algo, modality, dataset, output_dir, num_epochs, seed, batch_size).dump(path)
                 print("wrote", path)
 
 

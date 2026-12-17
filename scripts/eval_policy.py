@@ -83,7 +83,9 @@ def eval_checkpoint(ckpt, n_episodes, render, device, ddim_steps=None, video_dir
     name = os.path.splitext(os.path.basename(ckpt))[0]
     videos = {s: os.path.join(video_dir, f"{name}_seed{s}.mp4") for s in seeds[:n_videos]} if video_dir else {}
     env_meta = ckpt_dict["env_metadata"]    # env_args of the training hdf5
-    env = gym.make(env_meta["env_name"], **env_meta["env_kwargs"])
+    # physics as recorded; the success criterion (success_hold_steps) comes from the current task config
+    env_kwargs = {k: v for k, v in env_meta["env_kwargs"].items() if k != "success_hold_steps"}
+    env = gym.make(env_meta["env_name"], **env_kwargs)
     try:
         results = [rollout(policy, env, s, frame_stack, obs_keys, render, videos.get(s)) for s in seeds]
     finally:

@@ -123,6 +123,24 @@ class Env2DBase(gym.Env):
         self._steps = self._success_steps = 0
         return self._get_obs(), self._get_info()
 
+    def set_state_from_poses(self, agent_xy, gripper_gap, object_poses, grip=-1.0):
+        """Place the gripper base at agent_xy with fingers gripper_gap apart (centre to centre, as
+        info["gripper_gap"]) and objects at object_poses (n, 3: x, y, angle), all in px, at rest and with
+        no grasp joint. No physics step: draws a scene that comes from elsewhere (e.g. a 3D sim)."""
+        if self.space is None:
+            self._setup()
+        cfg = self.cfg
+        x, y = float(agent_xy[0]), float(agent_xy[1])
+        half, fy = float(gripper_gap) / 2, y + cfg.finger_length / 2
+        g = np.zeros(Gripper.STATE_DIM)
+        g[0:4] = x, y, x, y                     # control target, base position
+        g[6:8] = x - half, fy                   # left finger centre
+        g[10:12] = x + half, fy                 # right finger centre
+        g[14] = grip
+        obj = np.zeros((len(self.objects), OBJ_STATE_DIM))
+        obj[:, :3] = np.reshape(object_poses, (-1, 3))
+        return self.reset_to(np.concatenate([g, obj.ravel(), self._get_task_state()]))
+
     
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
