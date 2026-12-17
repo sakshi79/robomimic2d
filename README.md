@@ -266,9 +266,8 @@ scripts/
 - [x] Policy benchmark pipeline via robomimic (BC, BC-RNN, BC-Transformer, Diffusion Policy)
 - [x] Benchmark results
 - [x] Stack2D environment (random slot, two-block stacking)
-- [ ] Push2D, PickPlace2D environments
+- [ ] PickPlace2D environment
 - [ ] pip-installable package (`pip install robomimic2d`)
-- [ ] Domain randomization (object size, mass, friction)
 - [x] Gymnasium `register()` integration
 - [x] Modular task API (`Env2DBase`) and robomimic `EnvBase` adapter
 
