@@ -1,7 +1,10 @@
 """Export benchmark results and assets for the RoboMimic2D project site.
 
+Writes one results file per task, data/results_<task>.json, with the task read from the dataset.
+
 Usage:
-    python -m scripts.export_site --runs runs/lift2d --dataset data/lift2d.hdf5 --site ../robomimic2d-site
+    python -m scripts.export_site --dataset data/lift2d.hdf5 --site ../robomimic2d-site      # runs/lift2d
+    python -m scripts.export_site --dataset data/stack2d.hdf5 --site ../robomimic2d-site     # runs/stack2d
     python -m scripts.export_site ... --rollouts      # also record policy rollout videos (needs GPU)
 """
 import glob
@@ -15,8 +18,10 @@ import h5py
 import numpy as np
 from PIL import Image
 
+import envs2d  # noqa: F401  (registers the envs)
+from envs2d.core.robomimic_io import to_env_action
 from scripts.eval_policy import make_obs
-from envs2d.lift2d.robomimic_io import to_env_action
+from scripts.make_configs import task_of
 
 ALGO_NAMES = {
     "diffusion_policy": "Diffusion Policy (U-Net)",
@@ -34,8 +39,8 @@ def epoch_of(name):
 
 
 def parse_experiment(name):
-    """lift2d_<algo>_<modality>_seed<N> -> (algo, modality)"""
-    body = re.sub(r"_seed\d+$", "", name.removeprefix("lift2d_"))
+    """<task>_<algo>_<modality>_seed<N> (e.g. lift2d_bc_rnn_image_seed1) -> (algo, modality)"""
+    body = re.sub(r"_seed\d+$", "", name.split("_", 1)[1])
     for modality in ("low_dim", "image"):
         if body.endswith("_" + modality):
             return body[: -len(modality) - 1], modality
@@ -70,20 +75,28 @@ def export_results(runs_root, max_epoch=None):
     return runs
 
 
-def export_dataset(dataset, assets_dir):
+def obs_picks(task, grip):
+    """Steps of the first demo to show in the observation strip. grip: (T,) bool, True while closed."""
+    T = len(grip)
+    close = int(np.argmax(grip)) if grip.any() else T // 2
+    if task == "stack2d":       # start, first block grasped, first block released in the slot, final stack
+        reopen = close + int(np.argmax(~grip[close:])) if (~grip[close:]).any() else (close + T) // 2
+        return {"start": 0, "grasp": close, "place": reopen, "stacked": T - 1}
+    return {"start": 0, "approach": close // 2, "grasp": close, "lift": T - 1}
+
+
+def export_dataset(dataset, assets_dir, task):
     with h5py.File(dataset, "r") as f:
         demos = sorted(f["data"].keys(), key=lambda k: int(k.split("_")[1]))
         lengths = [int(f["data"][k].attrs["num_samples"]) for k in demos]
         masks = {k: len(v) for k, v in f["mask"].items()} if "mask" in f else {}
 
-        # observation strip from the first demo: start, approach, grasp, lift
+        # observation strip from the first demo
         g = f["data"][demos[0]]
         imgs, act = g["obs/image"][:], g["actions"][:]
-        close = int(np.argmax(act[:, 2] > 0)) if (act[:, 2] > 0).any() else len(act) // 2
-        picks = {"start": 0, "approach": close // 2, "grasp": close, "lift": len(act) - 1}
         frames = []
-        for label, t in picks.items():
-            fname = f"obs_{label}.png"
+        for label, t in obs_picks(task, act[:, 2] > 0.5).items():
+            fname = f"obs_{task}_{label}.png"
             Image.fromarray(imgs[t]).save(os.path.join(assets_dir, fname))
             frames.append({"label": label, "step": t, "src": f"assets/{fname}"})
 
@@ -101,16 +114,16 @@ def export_dataset(dataset, assets_dir):
 
 def record_rollout(ckpt, seed, out_path, fps=10):
     """Roll out one checkpoint on one eval seed and save a full-resolution mp4."""
+    import gymnasium as gym
     import imageio
     import torch
     import robomimic.utils.file_utils as FileUtils
-    from envs2d.lift2d.env import Lift2DEnv
-    from scripts.eval_policy import make_obs
 
     policy, cd = FileUtils.policy_from_checkpoint(ckpt_path=ckpt, device=torch.device("cuda"), verbose=False)
     frame_stack = json.loads(cd["config"])["train"]["frame_stack"]
     keys = cd["shape_metadata"]["all_obs_keys"]
-    env = Lift2DEnv()
+    env_meta = cd["env_metadata"]                      # task and config of the training dataset
+    env = gym.make(env_meta["env_name"], **env_meta["env_kwargs"]).unwrapped
     obs_size, px_per_m = env.cfg.render_size, env.cfg.px_per_m
 
     def full_frame():
@@ -127,8 +140,8 @@ def record_rollout(ckpt, seed, out_path, fps=10):
     frames = [full_frame()]
     while True:
         ob = hist[0] if frame_stack == 1 else {k: np.stack([h[k] for h in hist]) for k in hist[0]}
-        obs, _, terminated, truncated, info = env.step(policy(ob=ob))
-        hist.append(make_obs(obs, info, keys))
+        obs, _, terminated, truncated, info = env.step(to_env_action(policy(ob=ob), info["pos_agent"], px_per_m))
+        hist.append(make_obs(obs, info, keys, px_per_m))
         frames.append(full_frame())
         if terminated or truncated:
             break
@@ -140,8 +153,8 @@ def record_rollout(ckpt, seed, out_path, fps=10):
 
 
 @click.command()
-@click.option("--runs", "runs_root", default="runs/lift2d", show_default=True)
-@click.option("--dataset", default="data/lift2d.hdf5", show_default=True)
+@click.option("--dataset", required=True, help="the task's robomimic hdf5; sets the task")
+@click.option("--runs", "runs_root", default=None, help="parent of the experiment dirs [default: runs/<task>]")
 @click.option("--site", "site_dir", required=True, help="site repo root (writes data/ and assets/)")
 @click.option("--rollouts", is_flag=True, help="record rollout videos for each image run's last checkpoint")
 @click.option("--seed", "seeds", default=[100_000], type=int, multiple=True, show_default=True,
@@ -149,13 +162,18 @@ def record_rollout(ckpt, seed, out_path, fps=10):
 @click.option("--rollout-train-seed", default=1, type=int, show_default=True, help="training seed whose runs get rollout videos")
 @click.option("--max-epoch", default=None, type=int, help="only report checkpoints up to this epoch")
 def main(runs_root, dataset, site_dir, rollouts, seeds, rollout_train_seed, max_epoch):
+    env_name, task = task_of(dataset)
+    with h5py.File(dataset, "r") as f:
+        env_kwargs = json.loads(f["data"].attrs["env_args"])["env_kwargs"]
+    runs_root = runs_root or os.path.join("runs", task)
     data_dir, assets_dir = os.path.join(site_dir, "data"), os.path.join(site_dir, "assets")
     os.makedirs(data_dir, exist_ok=True)
     os.makedirs(assets_dir, exist_ok=True)
-    for old in glob.glob(os.path.join(assets_dir, "rollout_*.mp4")):
-        os.remove(old)                                 # drop videos from earlier exports
+    for old in glob.glob(os.path.join(assets_dir, f"rollout_{task}_*.mp4")):
+        os.remove(old)                                 # drop this task's videos from earlier exports
 
-    results = {"runs": export_results(runs_root, max_epoch), "dataset": export_dataset(dataset, assets_dir),
+    results = {"task": task, "env_name": env_name, "max_episode_steps": env_kwargs["max_episode_steps"],
+               "runs": export_results(runs_root, max_epoch), "dataset": export_dataset(dataset, assets_dir, task),
                "max_epoch": max_epoch, "rollouts": []}
 
     if rollouts:
@@ -172,9 +190,10 @@ def main(runs_root, dataset, site_dir, rollouts, seeds, rollout_train_seed, max_
                                             "src": f"assets/{fname}", **r})
                 print(f"{fname}: success={r['success']} steps={r['steps']}")
 
-    with open(os.path.join(data_dir, "results.json"), "w") as f:
+    out = os.path.join(data_dir, f"results_{task}.json")
+    with open(out, "w") as f:
         json.dump(results, f, indent=1)
-    print(f"wrote {data_dir}/results.json ({len(results['runs'])} runs)")
+    print(f"wrote {out} ({len(results['runs'])} runs)")
 
 
 if __name__ == "__main__":

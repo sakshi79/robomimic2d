@@ -1,11 +1,14 @@
-"""Generate robomimic training configs for the Lift2D benchmark.
+"""Generate robomimic training configs for an envs2d task (read from the dataset's env_args).
 
 Usage:
-    python -m scripts.make_configs --dataset data/lift2d.hdf5 --out configs/lift2d
+    python -m scripts.make_configs --dataset data/lift2d.hdf5            # -> configs/lift2d, runs/lift2d
+    python -m scripts.make_configs --dataset data/stack2d.hdf5           # -> configs/stack2d, runs/stack2d
     python -m robomimic.scripts.train --config configs/lift2d/bc_rnn_image.json
 """
+import json
 import os
 import click
+import h5py
 from robomimic.config import config_factory
 
 from scripts.sync_wandb import PROJECT
@@ -22,12 +25,26 @@ RGB_CORE_KWARGS = {
     "pool_kwargs": {"num_kp": 32, "learnable_temperature": False, "temperature": 1.0, "noise_std": 0.0},
 }
 CROP = 84
+# Low-dim observation keys per task (all in meters, see envs2d/core/robomimic_io.py). Image policies use
+# agent_pos + gripper + image for every task.
+LOW_DIM_KEYS = {
+    "Lift2D-v0":  ["agent_pos", "block_pose", "block_angle", "gripper"],
+    "Stack2D-v0": ["agent_pos", "object", "task", "gripper"],      # object: both blocks; task: slot x
+}
+
+
+def task_of(dataset):
+    """env_name stored by zarr_to_robomimic, e.g. 'Stack2D-v0', and its run prefix, e.g. 'stack2d'."""
+    with h5py.File(dataset, "r") as f:
+        env_name = json.loads(f["data"].attrs["env_args"])["env_name"]
+    return env_name, env_name.split("-")[0].lower()
 
 
 def make_config(algo, modality, dataset, output_dir, num_epochs, seed):
+    env_name, prefix = task_of(dataset)
     config = config_factory("diffusion_policy" if algo == "diffusion_policy" else "bc")
     with config.values_unlocked():
-        config.experiment.name = f"lift2d_{algo}_{modality}_seed{seed}"
+        config.experiment.name = f"{prefix}_{algo}_{modality}_seed{seed}"
         config.train.seed = seed
         config.experiment.validate = False             # val loss is unused (checkpoints are picked by eval success),
                                                        # and robomimic can't validate with obs normalization
@@ -50,7 +67,7 @@ def make_config(algo, modality, dataset, output_dir, num_epochs, seed):
             obs.rgb = []
             config.train.hdf5_normalize_obs = True     # positions in meters -> zero mean, unit std (stats saved in ckpt)
         else:
-            obs.low_dim = ["agent_pos", "gripper"]
+            obs.low_dim = LOW_DIM_KEYS[env_name]
             obs.rgb = ["image"]
             config.observation.encoder.rgb.core_kwargs = RGB_CORE_KWARGS
             config.observation.encoder.rgb.obs_randomizer_class = "CropRandomizer"
@@ -84,12 +101,15 @@ def make_config(algo, modality, dataset, output_dir, num_epochs, seed):
 
 @click.command()
 @click.option("--dataset", required=True, help="robomimic hdf5 with mask/train and mask/valid")
-@click.option("--out", "out_dir", default="configs/lift2d", show_default=True)
-@click.option("--output-dir", default="runs/lift2d", show_default=True, help="where robomimic writes logs/checkpoints")
+@click.option("--out", "out_dir", default=None, help="config dir [default: configs/<task>]")
+@click.option("--output-dir", default=None, help="where robomimic writes logs/checkpoints [default: runs/<task>]")
 @click.option("--num-epochs", default=300, type=int, show_default=True)
 @click.option("--algos", default=",".join(ALGOS), show_default=True, help="comma-separated subset of policies")
 @click.option("--seeds", default="1,2,3", show_default=True, help="comma-separated training seeds")
 def main(dataset, out_dir, output_dir, num_epochs, algos, seeds):
+    _, prefix = task_of(dataset)
+    out_dir = out_dir or os.path.join("configs", prefix)
+    output_dir = output_dir or os.path.join("runs", prefix)
     os.makedirs(out_dir, exist_ok=True)
     for seed in [int(s) for s in seeds.split(",")]:
         for algo in algos.split(","):
