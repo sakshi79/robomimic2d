@@ -4,10 +4,11 @@ A lightweight 2D simulation benchmark for robot manipulation research, built on 
 
 RoboMimic2D provides fast-iteration 2D environments that mirror the task structure of [RoboMimic](https://robomimic.github.io/) — without the overhead of full 3D physics simulators. Built with **Pymunk** for rigid-body physics and **Pygame** for rendering, it enables rapid prototyping and evaluation of manipulation policy architectures (imitation learning, diffusion policies, reinforcement learning) in seconds rather than hours.
 
-> **Status:** Active development. Lift2D and policy baselines and Stack2D are released; more tasks and a pip-installable package coming soon.
+> **Status:** Active development. Lift2D (with policy baselines) and Stack2D are released; more tasks and a pip-installable package coming soon.
 
 <p align="center">
-  <img src="assets/lift2d_demo.gif" width="400" alt="Lift2D environment demo"/>
+  <img src="assets/lift2d_demo.gif" width="360" alt="Lift2D: grasp and lift a block"/>
+  <img src="assets/stack2d_demo.gif" width="360" alt="Stack2D: stack two blocks inside a slot"/>
 </p>
 
 ---
@@ -86,7 +87,7 @@ python -m envs2d.lift2d -o data/lift.zarr
 python -m envs2d.core.demo --env-id Lift2D-v0 -o data/lift.zarr
 ```
 
-An episode ends automatically once the task's success condition has held for `success_hold_steps` consecutive control steps (default 30, i.e. 3 s at 10 Hz), or when you press `S` / Enter. Ended episodes are appended to the zarr replay buffer; `R` discards the current episode and `Q` quits without saving it. Recording resumes from the existing episode count, and episode *i* is seeded with `i` so its initial layout is reproducible. Each step stores `img` (render, without the HUD), `state` (gripper xy, x, y, θ of each object, then any task state such as the slot's x), `gripper` (finger gap), `action` (target x, target y, grip), and `states`, the full simulator state: 21 gripper values (positions, velocities, grip, grasp joint), 6 per object, then the task state (27 values for Lift2D, 34 for Stack2D). The buffer also saves the env id and its config, and refuses to append episodes recorded with a different task or config. Options: `--render-size` (default 96), `--window` (default 512).
+An episode ends automatically once the task's success condition has held for `success_hold_steps` consecutive control steps, or when you press `S` / Enter. Ended episodes are appended to the zarr replay buffer; `R` discards the current episode and `Q` quits without saving it. Recording resumes from the existing episode count, and episode *i* is seeded with `i` so its initial layout is reproducible. Each step stores `img` (render, without the HUD), `state` (gripper xy, x, y, θ of each object, then any task state such as the slot's x), `gripper` (finger gap), `action` (target x, target y, grip), and `states`, the full simulator state: 21 gripper values (positions, velocities, grip, grasp joint), 6 per object, then the task state (27 values for Lift2D, 34 for Stack2D). The buffer also saves the env id and its config, and refuses to append episodes recorded with a different task or config. Options: `--render-size` (default 96), `--window` (default 512).
 
 See the [docs](https://sakshi79.github.io/robomimic2d-site/docs/demonstrations/) for more details.
 
@@ -194,6 +195,8 @@ python -m robomimic.scripts.train --config configs/lift2d/diffusion_policy_image
 
 # 4. Evaluate every checkpoint on 50 held-out seeds and print a summary table
 python -m scripts.eval_policy --run runs/lift2d --summary --episodes 50
+
+For Stack2D, record with `python -m envs2d.stack2d -o data/stack2d.zarr` and run the same steps with `stack2d` in place of `lift2d`; configs and runs then go to `configs/stack2d` and `runs/stack2d`.
 ```
 
 Training runs `--num-epochs` × 100 gradient steps (default 300 → 30k steps). robomimic's built-in rollouts are disabled, so `scripts/eval_policy.py` evaluates checkpoints in the Gymnasium env instead.
