@@ -3,7 +3,7 @@
 robomimic's own EnvGym flattens observations to {"flat": ...}; this keeps the dict obs, so
 robomimic tooling (RolloutPolicy, FrameStackWrapper, run_rollout) works on it directly:
 
-    env = FrameStackWrapper(EnvGym2D("Lift2D-v0"), num_frames=2)
+    env = FrameStackWrapper(EnvGym2D("Lift2D"), num_frames=2)
 """
 from __future__ import annotations
 from copy import deepcopy

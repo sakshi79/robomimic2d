@@ -59,8 +59,8 @@ class Renderer:
             font = pygame.font.SysFont("monospace", 12)
             ws = self.cfg.window_size
 
-            if gripper.grasped:
-                canvas.blit(font.render("● GRASPED", True, (255, 220, 50)), (10, 10))
+            # if gripper.grasped:
+            #     canvas.blit(font.render("● GRASPED", True, (255, 220, 50)), (10, 10))
             
             # bar_x, bar_y, bar_w, bar_h = 10, ws - 22, 140, 12
             # pygame.draw.rect(canvas, (50, 50, 60), (bar_x, bar_y, bar_w, bar_h))

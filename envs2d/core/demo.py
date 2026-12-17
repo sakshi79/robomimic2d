@@ -26,13 +26,13 @@ def _print_help(env_id):
 
 
 
-def main(env_id="Lift2D-v0"):
+def main(env_id="Lift2D"):
     """Entry point for `python -m envs2d.<task>`; CLI options as in _cli."""
     _cli(default_map={"env_id": env_id})
     
     
 @click.command()
-@click.option("--env-id", default="Lift2D-v0", show_default=True, help="registered Gymnasium id")
+@click.option("--env-id", default="Lift2D", show_default=True, help="registered Gymnasium id")
 @click.option("-o", "--output", default=None, required=False, help="Path to zarr replay buffer. Omit to run without recording.")
 @click.option("--render-size", default=96, type=int, show_default=True)
 @click.option("--window", default=512, type=int, show_default=True)
@@ -48,7 +48,7 @@ def _cli(env_id, output, render_size, window):
                 attrs = replay_buffer.root["meta"].attrs
                 cfg = dataclasses.asdict(env.cfg)
                 saved_cfg = attrs.get("env_config")
-                saved_id = attrs.get("env_name", "Lift2D-v0" if saved_cfg else None)  # pre-env_name buffers are Lift2D
+                saved_id = attrs.get("env_name", "Lift2D" if saved_cfg else None)  # pre-env_name buffers are Lift2D
                 if saved_id is not None and saved_id != env_id:
                     raise click.ClickException(f"{output} was recorded with {saved_id}, not {env_id}")
                 if saved_cfg is not None and json.loads(saved_cfg) != cfg:    # dict compare: field order may differ
@@ -91,8 +91,6 @@ def _cli(env_id, output, render_size, window):
                 # if truncated and not terminated:
                 #     retry = True  # timed out without success -> discard
                 img = env.render_frame("human")
-
-                # grasped_str = "GRASPED ●" if info["grasped"] else "         "
                 g = env.gripper
 
                 print(f"\r reward={reward:.0f} "
