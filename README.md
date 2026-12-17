@@ -7,8 +7,8 @@ RoboMimic2D provides fast-iteration 2D environments that mirror the task structu
 > **Status:** Active development. Lift2D (with policy baselines) and Stack2D are released; more tasks and a pip-installable package coming soon.
 
 <p align="center">
-  <img src="assets/lift2d_demo.gif" width="360" alt="Lift2D: grasp and lift a block"/>
-  <img src="assets/stack2d_demo.gif" width="360" alt="Stack2D: stack two blocks inside a slot"/>
+  <img src="assets/lift2d.gif" width="360" alt="Lift2D: grasp and lift a block"/>
+  <img src="assets/stack2d.gif" width="360" alt="Stack2D: stack two blocks inside a slot"/>
 </p>
 
 ---

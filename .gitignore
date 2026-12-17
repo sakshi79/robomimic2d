@@ -141,7 +141,3 @@ dmypy.json
 .claude
 runs/
 configs/
-
-# full-size teleop recordings, kept locally; smaller *_demo.gif copies are committed
-assets/lift2d.gif
-assets/stack2d.gif
