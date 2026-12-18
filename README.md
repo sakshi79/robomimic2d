@@ -84,7 +84,7 @@ python -m envs2d.stack2d
 ```bash
 python -m envs2d.lift2d -o data/lift.zarr
 # any registered task:
-python -m envs2d.core.demo --env-id Lift2D-v0 -o data/lift.zarr
+python -m envs2d.core.demo --env-id Lift2D -o data/lift.zarr
 ```
 
 An episode ends automatically once the task's success condition has held for `success_hold_steps` consecutive control steps, or when you press `S` / Enter. Ended episodes are appended to the zarr replay buffer; `R` discards the current episode and `Q` quits without saving it. Recording resumes from the existing episode count, and episode *i* is seeded with `i` so its initial layout is reproducible. Each step stores `img` (render, without the HUD), `state` (gripper xy, x, y, θ of each object, then any task state such as the slot's x), `gripper` (finger gap), `action` (target x, target y, grip), and `states`, the full simulator state: 21 gripper values (positions, velocities, grip, grasp joint), 6 per object, then the task state (27 values for Lift2D, 34 for Stack2D). The buffer also saves the env id and its config, and refuses to append episodes recorded with a different task or config. Options: `--render-size` (default 96), `--window` (default 512).
@@ -98,7 +98,7 @@ See the [docs](https://sakshi79.github.io/robomimic2d-site/docs/demonstrations/)
 import gymnasium as gym
 import envs2d    # registers all env
 
-env = gym.make("Lift2D-v0")   # or gym.make("Lift2D-v0", render_size=84, block_mass=2.0)
+env = gym.make("Lift2D)   # or gym.make("Lift2D", render_size=84, block_mass=2.0)
 obs, info = env.reset(seed=0) # obs['image']: (3,96,96), obs['agent_pos']: (2,)
 
 for step in range(1000):
@@ -118,7 +118,7 @@ for step in range(1000):
 from robomimic.envs.wrappers import FrameStackWrapper
 from envs2d.envs.env_gym import EnvGym2D
 
-env = FrameStackWrapper(EnvGym2D("Lift2D-v0"), num_frames=2)
+env = FrameStackWrapper(EnvGym2D("Lift2D"), num_frames=2)
 env.env.seed = 0            # robomimic's reset() takes no arguments
 obs = env.reset()
 ```

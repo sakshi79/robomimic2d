@@ -43,7 +43,7 @@ def replay_tol(state_dim, task_state_dim=0):
 def main(zarr_path, hdf5_path):
     buf = ReplayBuffer.create_from_path(zarr_path, mode="r")
     attrs = buf.root["meta"].attrs
-    env_name = attrs.get("env_name", "Lift2D-v0")   # buffers recorded before env_name was saved are Lift2D
+    env_name = attrs.get("env_name", "Lift2D")   # buffers recorded before env_name was saved are Lift2D
     cfg_kwargs = json.loads(attrs["env_config"])    # the recording's physics
     env = gym.make(env_name, **cfg_kwargs).unwrapped  # unwrapped: reset_to() then step(), no wrappers
     cfg, p = env.cfg, env.cfg.px_per_m

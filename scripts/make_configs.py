@@ -34,7 +34,7 @@ LOW_DIM_KEYS = {
 
 
 def task_of(dataset):
-    """env_name stored by zarr_to_robomimic, e.g. 'Stack2D' or 'Stack2D-v0', and its task, e.g. 'stack2d'."""
+    """env_name stored by zarr_to_robomimic, e.g. 'Stack2D' and its task, e.g. 'stack2d'."""
     with h5py.File(dataset, "r") as f:
         env_name = json.loads(f["data"].attrs["env_args"])["env_name"]
     return env_name, env_name.split("-")[0].lower()
