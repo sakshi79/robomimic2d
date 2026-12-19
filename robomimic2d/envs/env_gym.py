@@ -4,6 +4,9 @@ robomimic's own EnvGym flattens observations to {"flat": ...}; this keeps the di
 robomimic tooling (RolloutPolicy, FrameStackWrapper, run_rollout) works on it directly:
 
     env = FrameStackWrapper(EnvGym2D("Lift2D"), num_frames=2)
+
+robomimic creates it from dataset and checkpoint metadata once robomimic2d.benchmark.robomimic_plugin.register()
+has run (env type ENVS2D_TYPE).
 """
 from __future__ import annotations
 from copy import deepcopy
@@ -13,13 +16,13 @@ import gymnasium as gym
 import numpy as np
 import robomimic.envs.env_base as EB
 
-import envs2d  # noqa: F401  (registers the envs)
+import robomimic2d  # noqa: F401  (registers the envs)
 from .wrappers import RobomimicIOWrapper
 
 
 class EnvGym2D(EB.EnvBase):
     def __init__(self, env_name, render=False, render_offscreen=False, use_image_obs=True,
-                 use_depth_obs=False, postprocess_visual_obs=False, **kwargs):
+                 use_depth_obs=False, postprocess_visual_obs=False, lang=None, **kwargs):
         self._env_name = env_name
         self._init_kwargs = deepcopy(kwargs)
         self._render = render
@@ -49,7 +52,16 @@ class EnvGym2D(EB.EnvBase):
         return self._obs
 
     def render(self, mode="human", height=None, width=None, camera_name=None):
-        img = self.env.unwrapped.render_frame(mode)
+        """mode="rgb_array" returns an image of side `height` (default: the observation size)."""
+        env = self.env.unwrapped
+        if mode == "human" or not height:
+            img = env.render_frame(mode)
+        else:
+            obs_size, env.cfg.render_size = env.cfg.render_size, int(height)   # e.g. 512 for rollout videos
+            try:
+                img = env.render_frame(mode)
+            finally:
+                env.cfg.render_size = obs_size
         return None if mode == "human" else img
 
     def get_observation(self, obs=None):
@@ -85,7 +97,8 @@ class EnvGym2D(EB.EnvBase):
 
     @property
     def type(self):
-        return EB.EnvType.GYM_TYPE
+        from robomimic2d.benchmark.robomimic_plugin import ENVS2D_TYPE
+        return ENVS2D_TYPE
 
     def serialize(self):
         return dict(env_name=self.name, type=self.type, env_kwargs=deepcopy(self._init_kwargs))

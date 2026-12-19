@@ -1,9 +1,9 @@
-"""Generate robomimic training configs for an envs2d task (read from the dataset's env_args).
+"""Generate robomimic training configs for an robomimic2d task (read from the dataset's env_args).
 
 Usage:
-    python -m scripts.make_configs --dataset data/lift2d.hdf5            # -> configs/lift2d, runs/lift2d
-    python -m scripts.make_configs --dataset data/stack2d.hdf5           # -> configs/stack2d, runs/stack2d
-    python -m robomimic.scripts.train --config configs/lift2d/bc_rnn_image.json
+    robomimic2d-configs --dataset data/lift2d.hdf5            # -> configs/lift2d, runs/lift2d
+    robomimic2d-configs --dataset data/stack2d.hdf5           # -> configs/stack2d, runs/stack2d
+    robomimic2d-train --config configs/lift2d/bc_rnn_image.json
 """
 import json
 import os
@@ -11,7 +11,7 @@ import click
 import h5py
 from robomimic.config import config_factory
 
-from scripts.sync_wandb import PROJECT
+from robomimic2d.benchmark.sync_wandb import PROJECT
 
 ALGOS = ["bc", "bc_gmm", "bc_vae", "bc_rnn", "bc_transformer", "diffusion_policy"]
 MODALITIES = ["low_dim", "image"]
@@ -25,7 +25,7 @@ RGB_CORE_KWARGS = {
     "pool_kwargs": {"num_kp": 32, "learnable_temperature": False, "temperature": 1.0, "noise_std": 0.0},
 }
 CROP = 84
-# Low-dim observation keys per task (all in meters, see envs2d/core/robomimic_io.py). Image policies use
+# Low-dim observation keys per task (all in meters, see robomimic2d/core/robomimic_io.py). Image policies use
 # agent_pos + gripper + image for every task.
 LOW_DIM_KEYS = {
     "lift2d":  ["agent_pos", "block_pose", "block_angle", "gripper"],
@@ -40,7 +40,7 @@ def task_of(dataset):
     return env_name, env_name.split("-")[0].lower()
 
 
-def make_config(algo, modality, dataset, output_dir, num_epochs, seed, batch_size):
+def make_config(algo, modality, dataset, output_dir, num_epochs, seed, batch_size, rollout_every=0):
     env_name, prefix = task_of(dataset)
     config = config_factory("diffusion_policy" if algo == "diffusion_policy" else "bc")
     with config.values_unlocked():
@@ -48,7 +48,14 @@ def make_config(algo, modality, dataset, output_dir, num_epochs, seed, batch_siz
         config.train.seed = seed
         config.experiment.validate = False             # val loss is unused (checkpoints are picked by eval success),
                                                        # and robomimic can't validate with obs normalization
-        config.experiment.rollout.enabled = False      # robomimic's EnvGym is old-gym; we evaluate separately
+        # robomimic's own rollouts during training (robomimic2d-train): off by default, since eval_policy.py runs the
+        # benchmark protocol (held-out seeds, every checkpoint) separately
+        config.experiment.rollout.enabled = rollout_every > 0
+        if rollout_every > 0:
+            with h5py.File(dataset, "r") as f:
+                config.experiment.rollout.horizon = json.loads(f["data"].attrs["env_args"])["env_kwargs"]["max_episode_steps"]
+            config.experiment.rollout.rate = rollout_every
+            config.experiment.rollout.n = 10
         config.experiment.save.enabled = True
         config.experiment.save.every_n_epochs = 25
         config.experiment.save.on_best_rollout_success_rate = False
@@ -106,9 +113,11 @@ def make_config(algo, modality, dataset, output_dir, num_epochs, seed, batch_siz
 @click.option("--output-dir", default=None, help="where robomimic writes logs/checkpoints [default: runs/<task>]")
 @click.option("--num-epochs", default=300, type=int, show_default=True)
 @click.option("--batch-size", default=100, type=int, show_default=True, help="samples per gradient step")
+@click.option("--rollout-every", default=0, type=int, show_default=True,
+              help="robomimic's own rollouts every N epochs during training (0 = off)")
 @click.option("--algos", default=",".join(ALGOS), show_default=True, help="comma-separated subset of policies")
 @click.option("--seeds", default="1,2,3", show_default=True, help="comma-separated training seeds")
-def main(dataset, out_dir, output_dir, num_epochs, batch_size, algos, seeds):
+def main(dataset, out_dir, output_dir, num_epochs, batch_size, rollout_every, algos, seeds):
     _, prefix = task_of(dataset)
     out_dir = out_dir or os.path.join("configs", prefix)
     output_dir = output_dir or os.path.join("runs", prefix)
@@ -118,7 +127,7 @@ def main(dataset, out_dir, output_dir, num_epochs, batch_size, algos, seeds):
             assert algo in ALGOS, f"unknown policy {algo}; choose from {ALGOS}"
             for modality in MODALITIES:
                 path = os.path.join(out_dir, f"{algo}_{modality}_seed{seed}.json")
-                make_config(algo, modality, dataset, output_dir, num_epochs, seed, batch_size).dump(path)
+                make_config(algo, modality, dataset, output_dir, num_epochs, seed, batch_size, rollout_every).dump(path)
                 print("wrote", path)
 
 

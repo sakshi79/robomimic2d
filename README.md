@@ -62,11 +62,12 @@ All parameters are in `Stack2DConfig`.
 ```bash
 git clone https://github.com/sakshi79/robomimic2d.git
 cd robomimic2d
-pip install -r requirements.txt
+pip install -e .                  # the environments
+pip install -e ".[benchmark]"     # also policy learning with robomimic v0.5.0
 
 # Interactive teleoperation
-python -m envs2d.lift2d
-python -m envs2d.stack2d
+python -m robomimic2d.lift2d
+python -m robomimic2d.stack2d
 ```
 
 **Controls:**
@@ -82,9 +83,9 @@ python -m envs2d.stack2d
 ### Record Demonstrations
 
 ```bash
-python -m envs2d.lift2d -o data/lift.zarr
+python -m robomimic2d.lift2d -o data/lift.zarr
 # any registered task:
-python -m envs2d.core.demo --env-id Lift2D -o data/lift.zarr
+python -m robomimic2d.core.demo --env-id Lift2D -o data/lift.zarr
 ```
 
 An episode ends automatically once the task's success condition has held for `success_hold_steps` consecutive control steps, or when you press `S` / Enter. Ended episodes are appended to the zarr replay buffer; `R` discards the current episode and `Q` quits without saving it. Recording resumes from the existing episode count, and episode *i* is seeded with `i` so its initial layout is reproducible. Each step stores `img` (render, without the HUD), `state` (gripper xy, x, y, θ of each object, then any task state such as the slot's x), `gripper` (finger gap), `action` (target x, target y, grip), and `states`, the full simulator state: 21 gripper values (positions, velocities, grip, grasp joint), 6 per object, then the task state (27 values for Lift2D, 34 for Stack2D). The buffer also saves the env id and its config, and refuses to append episodes recorded with a different task or config. Options: `--render-size` (default 96), `--window` (default 512).
@@ -96,7 +97,7 @@ See the [docs](https://sakshi79.github.io/robomimic2d-site/docs/demonstrations/)
 
 ```python
 import gymnasium as gym
-import envs2d    # registers all env
+import robomimic2d    # registers all env
 
 env = gym.make("Lift2D")   # or gym.make("Lift2D", render_size=84, block_mass=2.0)
 obs, info = env.reset(seed=0) # obs['image']: (3,96,96), obs['agent_pos']: (2,)
@@ -112,11 +113,22 @@ for step in range(1000):
 
 ### robomimic Interface
 
-`EnvGym2D` implements robomimic's `EnvBase`, so robomimic tooling (`RolloutPolicy`, `FrameStackWrapper`, dataset playback) works directly. Observations and actions use the dataset's units (meters, displacement actions, binary grip).
+`EnvGym2D` implements robomimic's `EnvBase`, so robomimic tooling (`RolloutPolicy`, `FrameStackWrapper`) works directly. Observations and actions use the dataset's units (meters, displacement actions, binary grip).
+
+robomimic's own scripts create environments from dataset and checkpoint metadata. `robomimic2d.benchmark.robomimic_plugin.register()` adds RoboMimic2D as an env type there, and these commands run robomimic's scripts with it registered:
+
+| Command | robomimic script |
+|---|---|
+| `robomimic2d-train` | `train.py`, including rollouts during training |
+| `robomimic2d-run-agent` | `run_trained_agent.py` |
+| `robomimic2d-playback` | `playback_dataset.py` |
+| `robomimic2d-states-to-obs` | `dataset_states_to_obs.py` |
+
+They take the same arguments as the robomimic scripts.
 
 ```python
 from robomimic.envs.wrappers import FrameStackWrapper
-from envs2d.envs.env_gym import EnvGym2D
+from robomimic2d.envs.env_gym import EnvGym2D
 
 env = FrameStackWrapper(EnvGym2D("Lift2D"), num_frames=2)
 env.env.seed = 0            # robomimic's reset() takes no arguments
@@ -125,7 +137,7 @@ obs = env.reset()
 
 ### Adding a Task
 
-Every task subclasses `Env2DBase` (`envs2d/envs/env_base.py`), which handles the gripper, arena, stepping, state save/restore and rendering. A task implements three hooks:
+Every task subclasses `Env2DBase` (`robomimic2d/envs/env_base.py`), which handles the gripper, arena, stepping, state save/restore and rendering. A task implements three hooks:
 
 ```python
 class MyTaskEnv(Env2DBase):
@@ -140,14 +152,14 @@ class MyTaskEnv(Env2DBase):
         ...
 ```
 If the task's static geometry changes per episode (like Stack2D's slot), also set `TASK_STATE_DIM` and implement `_get_task_state()` / `_set_task_state()`. That state is saved in `get_state()`, restored by `reset_to()`, returned as `info["task_state"]`, and exposed to robomimic as the `task` observation.
-Then register it in `envs2d/__init__.py` and add a `__main__.py` that calls `envs2d.core.demo.main(env_id="MyTask-v0")`.
+Then register it in `robomimic2d/__init__.py` and add a `__main__.py` that calls `robomimic2d.core.demo.main(env_id="MyTask-v0")`.
 
 ### Replay Buffer
 
 Demonstrations are stored in a zarr-backed `ReplayBuffer` supporting episodic storage, chunked compression, and efficient random access — compatible with standard imitation learning data pipelines (e.g., Diffusion Policy).
 
 ```python
-from envs2d.replay_buffer import ReplayBuffer
+from robomimic2d.replay_buffer import ReplayBuffer
 
 buffer = ReplayBuffer.create_from_path("data/lift.zarr", mode="r")
 print(f"{buffer.n_episodes} episodes, {buffer.n_steps} total steps")
@@ -175,7 +187,7 @@ Datasets also include `object` (x, y, θ of every object), the robomimic-standar
 ### Setup
 
 ```bash
-pip install "robomimic @ git+https://github.com/ARISE-Initiative/robomimic@v0.5.0" h5py wandb
+pip install -e ".[benchmark]"     # robomimic v0.5.0 from GitHub (PyPI only has 0.3.0), wandb, h5py
 wandb login
 python -m robomimic.scripts.setup_macros   # then set WANDB_ENTITY in robomimic/macros_private.py
 ```
@@ -189,31 +201,31 @@ OBS=image                    # image or low_dim
 SEED=1
 
 # 1. Convert demos to robomimic hdf5 (episodes shorter than 70 steps are skipped) and split train/valid
-python -m scripts.zarr_to_robomimic -i data/${TASK}.zarr -o data/${TASK}.hdf5
+robomimic2d-convert -i data/${TASK}.zarr -o data/${TASK}.hdf5
 python -m robomimic.scripts.split_train_val --dataset data/${TASK}.hdf5 --ratio 0.1
 
 # 2. Generate the config
-python -m scripts.make_configs --dataset data/${TASK}.hdf5 --algos ${POLICY} --seeds ${SEED}
+robomimic2d-configs --dataset data/${TASK}.hdf5 --algos ${POLICY} --seeds ${SEED}
 
 # 3. Train
-python -m robomimic.scripts.train --config configs/${TASK}/${POLICY}_${OBS}_seed${SEED}.json
+robomimic2d-train --config configs/${TASK}/${POLICY}_${OBS}_seed${SEED}.json
 
 # 4. Evaluate every checkpoint on 50 held-out seeds
-python -m scripts.eval_policy --run $(ls -d runs/${TASK}/${TASK}_${POLICY}_${OBS}_seed${SEED}/* | tail -1) --episodes 50
+robomimic2d-eval --run $(ls -d runs/${TASK}/${TASK}_${POLICY}_${OBS}_seed${SEED}/* | tail -1) --episodes 50
 ```
 
 To train and evaluate several policies at once on GPUs 0 and 1, generate their configs (e.g. `--algos diffusion_policy,bc_rnn --seeds 1,2,3`) and run:
 
 ```bash
 mkdir -p logs/train
-nohup bash scripts/train_queue.sh configs/${TASK} 0,1 > logs/train/${TASK}.queue.log 2>&1 &
+nohup robomimic2d-queue configs/${TASK} 0,1 > logs/train/${TASK}.queue.log 2>&1 &
 ```
 
-Training runs `--num-epochs` × 100 gradient steps (default 300 → 30k steps). robomimic's built-in rollouts are disabled, so `scripts/eval_policy.py` evaluates checkpoints in the Gymnasium env instead.
+Training runs `--num-epochs` × 100 gradient steps (default 300 → 30k steps). `robomimic2d-eval` evaluates checkpoints with the protocol below. robomimic's own rollouts during training are off by default; `robomimic2d-configs --rollout-every N` turns them on.
 
 **Evaluation protocol:** evaluation seeds start at 100000, so they never overlap the demo layouts (seeds 0…N−1). An episode succeeds when `terminated` is True, meaning the task's success condition held for `success_hold_steps`; it fails when truncated at `max_episode_steps`. We report the best success rate across checkpoints and the success rate at the final checkpoint. Per-checkpoint results are saved to `eval.json` in each run directory. Add `--render` to watch rollouts.
 
-**Logging:** as in Diffusion Policy, each run logs to one wandb run (project `robomimic2d`, grouped across seeds): robomimic logs training curves, and `eval_policy.py` adds `test/mean_score` per checkpoint plus rollout videos. The same metrics go offline to `logs.json.txt` (one JSON object per epoch) and `videos/` in the run directory. Runs trained without wandb can be backfilled from their TensorBoard logs with `python -m scripts.sync_wandb --run runs/lift2d`.
+**Logging:** as in Diffusion Policy, each run logs to one wandb run (project `robomimic2d`, grouped across seeds): robomimic logs training curves, and `eval_policy.py` adds `test/mean_score` per checkpoint plus rollout videos. The same metrics go offline to `logs.json.txt` (one JSON object per epoch) and `videos/` in the run directory. Runs trained without wandb can be backfilled from their TensorBoard logs with `robomimic2d-sync-wandb --run runs/lift2d`.
 
 `zarr_to_robomimic.py` reads the task and config from the buffer, and `eval_policy.py` rebuilds the env from the checkpoint's metadata, so the same pipeline works for every task.
 
@@ -237,7 +249,7 @@ Learning curves, per-checkpoint numbers and rollout videos are on the [project s
 ## Architecture
 
 ```
-envs2d/
+robomimic2d/
 ├── __init__.py           # Gymnasium registration of all tasks
 ├── envs/
 │   ├── env_base.py       # Env2DBase (gymnasium.Env): shared step/reset/state/render; tasks implement 3 hooks
@@ -257,14 +269,16 @@ envs2d/
 ├── stack2d/
 │   ├── config.py         # Stack2DConfig(BaseConfig): blocks, slot, layout, success
 │   └── env.py            # Stack2DEnv(Env2DBase): random slot as task state
+├── benchmark/            # policy learning with robomimic (command names in brackets)
+│   ├── zarr_to_robomimic.py  # zarr replay buffer → robomimic hdf5 (robomimic2d-convert)
+│   ├── make_configs.py       # robomimic configs per policy × observation type (robomimic2d-configs)
+│   ├── robomimic_plugin.py   # RoboMimic2D as a robomimic env type (robomimic2d-train, -run-agent, -playback, -states-to-obs)
+│   ├── train_queue.sh        # train and evaluate every config on one or more GPUs (robomimic2d-queue)
+│   ├── eval_policy.py        # rollouts on held-out seeds, success rates (robomimic2d-eval)
+│   ├── export_site.py        # results, frames and rollout videos for the project site (robomimic2d-export-site)
+│   └── sync_wandb.py         # backfill wandb from TensorBoard logs (robomimic2d-sync-wandb)
 ├── replay_buffer.py      # Zarr-backed episodic replay buffer with chunking/compression
 └── pymunk_override.py    # Pymunk rendering utilities
-scripts/
-├── zarr_to_robomimic.py  # zarr replay buffer → robomimic hdf5 (any task)
-├── make_configs.py       # robomimic configs for each policy × observation type (task read from the dataset)
-├── train_queue.sh        # trains and evaluates every config on one or more GPUs within resource limits
-├── eval_policy.py        # Gymnasium rollouts on held-out seeds, success-rate table
-└── export_site.py        # results, observation frames and rollout videos for the project site
 ```
 
 ## Roadmap
@@ -279,7 +293,8 @@ scripts/
 - [x] Benchmark results
 - [x] Stack2D environment (random slot, two-block stacking)
 - [ ] PickPlace2D environment
-- [ ] pip-installable package (`pip install robomimic2d`)
+- [x] pip-installable package (`pip install -e .`)
+- [x] robomimic integration: robomimic's own training rollouts, `run_trained_agent`, `playback_dataset` and `dataset_states_to_obs`
 - [x] Gymnasium `register()` integration
 - [x] Modular task API (`Env2DBase`) and robomimic `EnvBase` adapter
 

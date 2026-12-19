@@ -5,7 +5,7 @@ Tunable parameters for the 2D lift env.
 from __future__ import annotations
 from dataclasses import dataclass
 
-from envs2d.core.config import BaseConfig
+from robomimic2d.core.config import BaseConfig
 
 @dataclass
 class Lift2DConfig(BaseConfig):

@@ -1,7 +1,7 @@
-"""Convert a zarr replay buffer (any envs2d task) into a robomimic-format hdf5 dataset.
+"""Convert a zarr replay buffer (any robomimic2d task) into a robomimic-format hdf5 dataset.
 
 Usage:
-    python -m scripts.zarr_to_robomimic -i data/lift2.zarr -o data/lift2d.hdf5
+    robomimic2d-convert -i data/lift2.zarr -o data/lift2d.hdf5
     python -m robomimic.scripts.split_train_val --dataset data/lift2d.hdf5 --ratio 0.1
 """
 import json
@@ -11,11 +11,12 @@ import numpy as np
 import dataclasses
 import gymnasium as gym
 
-import envs2d  # noqa: F401  (registers the envs)
-from envs2d.replay_buffer import ReplayBuffer
-from envs2d.core.gripper import Gripper
-from envs2d.envs.env_base import OBJ_STATE_DIM
-from envs2d.core.robomimic_io import to_robomimic_obs, to_policy_action
+import robomimic2d  # noqa: F401  (registers the envs)
+from robomimic2d.replay_buffer import ReplayBuffer
+from robomimic2d.core.gripper import Gripper
+from robomimic2d.envs.env_base import OBJ_STATE_DIM
+from robomimic2d.core.robomimic_io import to_robomimic_obs, to_policy_action
+from robomimic2d.benchmark.robomimic_plugin import ENVS2D_TYPE
 
 
 def replay_tol(state_dim, task_state_dim=0):
@@ -99,7 +100,7 @@ def main(zarr_path, hdf5_path):
         data.attrs["total"] = total
         data.attrs["env_args"] = json.dumps({
             "env_name": env_name,
-            "type": 2,  # robomimic EnvType.GYM_TYPE; only read if rollouts are enabled (we disable them)
+            "type": ENVS2D_TYPE,  # robomimic env type for RoboMimic2D, see benchmark/robomimic_plugin.py
             "env_kwargs": dataclasses.asdict(cfg),
         })
     env.close()

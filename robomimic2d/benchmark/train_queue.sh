@@ -11,19 +11,20 @@
 #   CPU         all jobs are pinned to the first MAX_FRAC of the cores, with thread counts capped
 #   RAM         a job starts only when at least 1 - MAX_FRAC of system RAM stays free
 #
-# Usage: bash scripts/train_queue.sh configs/lift2d_dec18 [gpus, default 0; e.g. 0,1]
+# Usage: robomimic2d-queue configs/lift2d [gpus, default 0; e.g. 0,1]
 #        EVAL_EPISODES=50 by default (episodes per checkpoint); EVAL_EPISODES=0 trains without evaluating
 # Logs:  logs/train/<config dir>/<run>.log for training, eval_<run>.log for evaluation
 set -u
 CFG_DIR=$1
 GPUS=${2:-0}
 EVAL_EPISODES=${EVAL_EPISODES:-50}
+PY=${PYTHON:-python}                                                  # set by robomimic2d-queue
 MAX_FRAC=0.8
 LOG_DIR=logs/train/$(basename "$CFG_DIR")
 mkdir -p "$LOG_DIR"
 
 NCORES=$(nproc)
-CORES="0-$(( $(python -c "print(int($NCORES * $MAX_FRAC))") - 1 ))"   # e.g. 0-18 of 24 cores
+CORES="0-$(( $("$PY" -c "print(int($NCORES * $MAX_FRAC))") - 1 ))"   # e.g. 0-18 of 24 cores
 export OMP_NUM_THREADS=3 MKL_NUM_THREADS=3                            # ~3 cores per job, measured
 
 # expected peak GPU memory per job (MiB: measured at batch 100 on this machine, plus ~15% headroom) and RAM (MiB)
@@ -50,7 +51,7 @@ add_job() {    # add_job TODO LINE: append a line to a todo list, safely across 
 }
 
 run_dir_of() { # run_dir_of CONFIG: the run directory robomimic created for this config (newest if several)
-  python - "$1" <<'PY'
+  "$PY" - "$1" <<'PY'
 import glob, json, os, sys
 c = json.load(open(sys.argv[1]))
 runs = glob.glob(os.path.join(c["train"]["output_dir"], c["experiment"]["name"], "*"))
@@ -63,18 +64,18 @@ has_room() {   # has_room GPU GPU_NEED_MIB RAM_NEED_MIB: true if both fit within
   read -r used total < <(nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits -i "$1" | tr -d ',')
   avail=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
   ramtot=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
-  python -c "import sys; sys.exit(not ($used + $2 <= $MAX_FRAC * $total and $avail - $3 >= (1 - $MAX_FRAC) * $ramtot))"
+  "$PY" -c "import sys; sys.exit(not ($used + $2 <= $MAX_FRAC * $total and $avail - $3 >= (1 - $MAX_FRAC) * $ramtot))"
 }
 
 run_capped() { # run_capped GPU JOB MODULE ARGS...: wait for room, then run `python -m MODULE ARGS` capped; its exit code
   local gpu=$1 job=$2 need total cap pid; shift 2
   need=$(gpu_need "$job")
   total=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits -i "$gpu")
-  cap=$(python -c "print(round($need / $total, 3))")
+  cap=$("$PY" -c "print(round($need / $total, 3))")
   exec 9> "$LOG_DIR/gpu$gpu.lock"; flock 9          # one admission at a time per GPU
   until has_room "$gpu" "$need" "$(ram_need "$job")"; do sleep 30; done
   echo "$(date '+%F %T') gpu$gpu start $job (GPU cap ${need} MiB)"
-  CUDA_VISIBLE_DEVICES=$gpu taskset -c "$CORES" python -c "
+  CUDA_VISIBLE_DEVICES=$gpu taskset -c "$CORES" "$PY" -c "
 import runpy, sys, torch
 torch.cuda.set_per_process_memory_fraction($cap)
 sys.argv = sys.argv[1:]
@@ -88,7 +89,7 @@ train_worker() {  # train_worker GPU TODO: train configs from TODO on GPU until 
   local gpu=$1 todo=$2 cfg name
   while cfg=$(next_job "$todo") && [ -n "$cfg" ]; do
     name=$(basename "$cfg" .json)
-    if run_capped "$gpu" "$name" robomimic.scripts.train --config "$cfg"; then
+    if run_capped "$gpu" "$name" robomimic2d.benchmark.train --config "$cfg"; then
       echo "$(date '+%F %T') gpu$gpu done  $name"
       [ "$EVAL_EPISODES" -gt 0 ] && add_job "$LOG_DIR/eval.todo" "$(run_dir_of "$cfg")"
     else
@@ -106,7 +107,7 @@ eval_worker() {   # eval_worker GPU: evaluate trained runs from eval.todo until 
       sleep 60; continue
     fi
     name=eval_$(basename "$(dirname "$dir")")
-    if run_capped "$gpu" "$name" scripts.eval_policy --run "$dir" --episodes "$EVAL_EPISODES"; then
+    if run_capped "$gpu" "$name" robomimic2d.benchmark.eval_policy --run "$dir" --episodes "$EVAL_EPISODES"; then
       echo "$(date '+%F %T') gpu$gpu done  $name"
     else
       echo "$(date '+%F %T') gpu$gpu FAIL  $name (see $LOG_DIR/$name.log)"

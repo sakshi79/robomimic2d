@@ -17,10 +17,10 @@ import pymunk
 from gymnasium import spaces
 from pymunk.vec2d import Vec2d
 
-from envs2d.core.config import BaseConfig
-from envs2d.core.physics import build_space, add_walls, make_block, ContactCounter
-from envs2d.core.gripper import Gripper
-from envs2d.core.render import Renderer
+from robomimic2d.core.config import BaseConfig
+from robomimic2d.core.physics import build_space, add_walls, make_block, ContactCounter
+from robomimic2d.core.gripper import Gripper
+from robomimic2d.core.render import Renderer
 
 OBJ_STATE_DIM = 6    # x, y, angle, vx, vy, angular_velocity
 

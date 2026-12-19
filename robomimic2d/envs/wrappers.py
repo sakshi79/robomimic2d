@@ -6,7 +6,7 @@ import gymnasium as gym
 from gymnasium import spaces
 import numpy as np
 
-from envs2d.core.robomimic_io import to_robomimic_obs, to_env_action
+from robomimic2d.core.robomimic_io import to_robomimic_obs, to_env_action
 
 class RobomimicIOWrapper(gym.Wrapper):
     """Speak robomimic's units: obs dict in meters + uint8 HWC image, actions as

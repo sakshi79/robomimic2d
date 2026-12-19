@@ -2,7 +2,7 @@
 from __future__ import annotations
 import numpy as np
 
-from envs2d.envs.env_base import Env2DBase
+from robomimic2d.envs.env_base import Env2DBase
 from .config import Lift2DConfig
 
 

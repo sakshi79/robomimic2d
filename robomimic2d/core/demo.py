@@ -5,8 +5,8 @@ import numpy as np
 import gymnasium as gym
 import pygame
 
-import envs2d   # noqa: F401  (registers the envs)
-from envs2d.replay_buffer import ReplayBuffer
+import robomimic2d   # noqa: F401  (registers the envs)
+from robomimic2d.replay_buffer import ReplayBuffer
 from .teleop import TeleopController
 import dataclasses
 import json
@@ -27,7 +27,7 @@ def _print_help(env_id):
 
 
 def main(env_id="Lift2D"):
-    """Entry point for `python -m envs2d.<task>`; CLI options as in _cli."""
+    """Entry point for `python -m robomimic2d.<task>`; CLI options as in _cli."""
     _cli(default_map={"env_id": env_id})
     
     

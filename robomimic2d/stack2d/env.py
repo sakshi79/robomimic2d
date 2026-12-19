@@ -5,7 +5,7 @@ import pygame
 import pymunk
 from pymunk.vec2d import Vec2d
 
-from envs2d.envs.env_base import Env2DBase
+from robomimic2d.envs.env_base import Env2DBase
 from .config import Stack2DConfig
 
 class Stack2DEnv(Env2DBase):

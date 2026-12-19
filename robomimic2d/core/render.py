@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import pygame
 
-from envs2d.pymunk_override import DrawOptions
+from robomimic2d.pymunk_override import DrawOptions
 from .config import BaseConfig
 
 def _pg(v):

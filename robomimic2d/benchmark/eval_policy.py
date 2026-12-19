@@ -1,8 +1,8 @@
 """Evaluate robomimic checkpoints with held-out seeds.
 
 Usage:
-    python -m scripts.eval_policy --run runs/lift2d/lift2d_diffusion_policy_image/<timestamp>
-    python -m scripts.eval_policy --run runs/lift2d --summary        # every *_seed* run under runs/lift2d
+    robomimic2d-eval --run runs/lift2d/lift2d_diffusion_policy_image/<timestamp>
+    robomimic2d-eval --run runs/lift2d --summary        # every *_seed* run under runs/lift2d
 
 Results go to eval.json, logs.json.txt, videos/ and the run's wandb run (see scripts/sync_wandb.py).
 """
@@ -19,10 +19,10 @@ import wandb
 import gymnasium as gym
 
 import robomimic.utils.file_utils as FileUtils
-import envs2d  # noqa: F401  (registers the envs)
-from envs2d.core.robomimic_io import to_robomimic_obs, to_env_action
+import robomimic2d  # noqa: F401  (registers the envs)
+from robomimic2d.core.robomimic_io import to_robomimic_obs, to_env_action, make_env_from_meta
 
-from scripts.sync_wandb import epoch_of, init_wandb, log_test_summary, test_metrics, test_prefix, write_json_log
+from robomimic2d.benchmark.sync_wandb import epoch_of, init_wandb, log_test_summary, test_metrics, test_prefix, write_json_log
 
 EVAL_SEED_OFFSET = 100_000   # demos use seeds 0..N-1; never evaluate on those layouts
 
@@ -83,9 +83,7 @@ def eval_checkpoint(ckpt, n_episodes, render, device, ddim_steps=None, video_dir
     name = os.path.splitext(os.path.basename(ckpt))[0]
     videos = {s: os.path.join(video_dir, f"{name}_seed{s}.mp4") for s in seeds[:n_videos]} if video_dir else {}
     env_meta = ckpt_dict["env_metadata"]    # env_args of the training hdf5
-    # physics as recorded; the success criterion (success_hold_steps) comes from the current task config
-    env_kwargs = {k: v for k, v in env_meta["env_kwargs"].items() if k != "success_hold_steps"}
-    env = gym.make(env_meta["env_name"], **env_kwargs)
+    env = make_env_from_meta(env_meta, exclude=("success_hold_steps",))   # success criterion: current config
     try:
         results = [rollout(policy, env, s, frame_stack, obs_keys, render, videos.get(s)) for s in seeds]
     finally:

@@ -3,9 +3,9 @@
 Writes one results file per task, data/results_<task>.json, with the task read from the dataset.
 
 Usage:
-    python -m scripts.export_site --dataset data/lift2d.hdf5 --site ../robomimic2d-site      # runs/lift2d
-    python -m scripts.export_site --dataset data/stack2d.hdf5 --site ../robomimic2d-site     # runs/stack2d
-    python -m scripts.export_site ... --rollouts      # also record policy rollout videos (needs GPU)
+    robomimic2d-export-site --dataset data/lift2d.hdf5 --site ../robomimic2d-site      # runs/lift2d
+    robomimic2d-export-site --dataset data/stack2d.hdf5 --site ../robomimic2d-site     # runs/stack2d
+    robomimic2d-export-site ... --rollouts      # also record policy rollout videos (needs GPU)
 """
 import glob
 import json
@@ -18,10 +18,10 @@ import h5py
 import numpy as np
 from PIL import Image
 
-import envs2d  # noqa: F401  (registers the envs)
-from envs2d.core.robomimic_io import to_env_action
-from scripts.eval_policy import make_obs
-from scripts.make_configs import task_of
+import robomimic2d  # noqa: F401  (registers the envs)
+from robomimic2d.core.robomimic_io import to_env_action, make_env_from_meta
+from robomimic2d.benchmark.eval_policy import make_obs
+from robomimic2d.benchmark.make_configs import task_of
 
 ALGO_NAMES = {
     "diffusion_policy": "Diffusion Policy (U-Net)",
@@ -123,7 +123,7 @@ def record_rollout(ckpt, seed, out_path, fps=10):
     frame_stack = json.loads(cd["config"])["train"]["frame_stack"]
     keys = cd["shape_metadata"]["all_obs_keys"]
     env_meta = cd["env_metadata"]                      # task and config of the training dataset
-    env = gym.make(env_meta["env_name"], **env_meta["env_kwargs"]).unwrapped
+    env = make_env_from_meta(env_meta, exclude=("success_hold_steps",)).unwrapped   # success criterion: current config
     obs_size, px_per_m = env.cfg.render_size, env.cfg.px_per_m
 
     def full_frame():

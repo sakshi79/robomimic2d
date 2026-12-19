@@ -29,3 +29,15 @@ def to_env_action(policy_action, agent_px, px_per_m):
     """Displacement in meters + binary grip -> absolute pixel target + grip in {-1, 1}."""
     target = np.asarray(agent_px, dtype=np.float32) + policy_action[:2] * px_per_m
     return np.array([*target, 1.0 if policy_action[2] > 0.5 else -1.0], dtype=np.float32)
+
+def make_env_from_meta(env_meta, exclude=()):
+    """Gymnasium env for robomimic env metadata (a dataset's env_args or a checkpoint's env_metadata): the recorded
+    task and config. Keys robomimic adds to env_kwargs that aren't config fields (it adds env_name when it creates
+    an env) are ignored, and so are the fields in `exclude`, which then take the current config's defaults."""
+    import dataclasses
+    import gymnasium as gym
+    from gymnasium.envs.registration import load_env_creator
+    env_cls = load_env_creator(gym.spec(env_meta["env_name"]).entry_point)
+    fields = {f.name for f in dataclasses.fields(env_cls.config_cls)}
+    kwargs = {k: v for k, v in env_meta["env_kwargs"].items() if k in fields and k not in exclude}
+    return gym.make(env_meta["env_name"], **kwargs)

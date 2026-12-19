@@ -6,7 +6,7 @@ make_configs.py) or are backfilled here from its TensorBoard log; eval_policy.py
 logs.json.txt holds the same metrics offline, one JSON object per epoch.
 
 Usage:
-    python -m scripts.sync_wandb --run runs/lift2d      # backfill every *_seed* run that is not on wandb yet
+    robomimic2d-sync-wandb --run runs/lift2d      # backfill every *_seed* run that is not on wandb yet
 """
 import glob
 import json
