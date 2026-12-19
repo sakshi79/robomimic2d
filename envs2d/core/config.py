@@ -23,7 +23,7 @@ class BaseConfig:
     # gripper - dynamic bodies that ignore gravity (as if carried by an arm)
     finger_length: float = 60.0
     finger_width: float = 14.0
-    finger_offset_open: float = 30.0
+    finger_offset_open: float = 34.0
     finger_offset_closed: float = 8.0
     # gripper_gap = 2 × offset + finger_width
     # 2 × 30 + 14 = 74 open, 2 × 8 + 14 = 30 closed. 

@@ -41,6 +41,7 @@ def replay_tol(state_dim, task_state_dim=0):
 @click.option("-i", "--input", "zarr_path", required=True)
 @click.option("-o", "--output", "hdf5_path", required=True)
 def main(zarr_path, hdf5_path):
+    min_steps = 80
     buf = ReplayBuffer.create_from_path(zarr_path, mode="r")
     attrs = buf.root["meta"].attrs
     env_name = attrs.get("env_name", "Lift2D")   # buffers recorded before env_name was saved are Lift2D
@@ -50,11 +51,14 @@ def main(zarr_path, hdf5_path):
 
     with h5py.File(hdf5_path, "w") as f:
         data = f.create_group("data")
-        total = 0
+        total, kept, skipped = 0, 0, []
         for i in range(buf.n_episodes):
             ep = buf.get_episode(i)
             states, env_actions = ep["states"][:], ep["action"][:].astype(np.float32)
             T = len(states)
+            if T < min_steps:
+                skipped.append((i, T))
+                continue
             tol = replay_tol(states.shape[1], env.TASK_STATE_DIM)
             obs_seq, success_seq, actions = [], [], []
             for t in range(T):
@@ -78,8 +82,9 @@ def main(zarr_path, hdf5_path):
             dones = np.zeros(T, dtype=np.int64)
             dones[-1] = 1
 
-            g = data.create_group(f"demo_{i}")
+            g = data.create_group(f"demo_{kept}")
             g.attrs["num_samples"] = T
+            g.attrs["source_episode"] = i                       # episode index in the zarr
             g.create_dataset("actions", data=np.stack(actions))
             g.create_dataset("rewards", data=rewards)
             g.create_dataset("dones", data=dones)
@@ -89,6 +94,7 @@ def main(zarr_path, hdf5_path):
                     g.create_dataset(f"{name}/{k}", data=v,
                                      compression="gzip" if k == "image" else None)
             total += T
+            kept += 1
 
         data.attrs["total"] = total
         data.attrs["env_args"] = json.dumps({
@@ -97,7 +103,9 @@ def main(zarr_path, hdf5_path):
             "env_kwargs": dataclasses.asdict(cfg),
         })
     env.close()
-    print(f"Wrote {buf.n_episodes} demos ({total} steps) to {hdf5_path}")
+    for i, T in skipped:
+        print(f"Skipped episode {i}: {T} steps < min-steps {min_steps}")
+    print(f"Wrote {kept} demos ({total} steps) to {hdf5_path}")
 
 
 def stack(seq):

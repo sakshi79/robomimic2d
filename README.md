@@ -98,7 +98,7 @@ See the [docs](https://sakshi79.github.io/robomimic2d-site/docs/demonstrations/)
 import gymnasium as gym
 import envs2d    # registers all env
 
-env = gym.make("Lift2D)   # or gym.make("Lift2D", render_size=84, block_mass=2.0)
+env = gym.make("Lift2D")   # or gym.make("Lift2D", render_size=84, block_mass=2.0)
 obs, info = env.reset(seed=0) # obs['image']: (3,96,96), obs['agent_pos']: (2,)
 
 for step in range(1000):
@@ -183,20 +183,30 @@ python -m robomimic.scripts.setup_macros   # then set WANDB_ENTITY in robomimic/
 ### Pipeline
 
 ```bash
-# 1. Convert demos to robomimic hdf5 and split train/valid
-python -m scripts.zarr_to_robomimic -i data/lift.zarr -o data/lift2d.hdf5
-python -m robomimic.scripts.split_train_val --dataset data/lift2d.hdf5 --ratio 0.1
+TASK=lift2d                  # lift2d or stack2d
+POLICY=diffusion_policy      # bc, bc_gmm, bc_vae, bc_rnn, bc_transformer, diffusion_policy
+OBS=image                    # image or low_dim
+SEED=1
 
-# 2. Generate configs (each policy × {low_dim, image} × training seeds 1, 2, 3); the task is read from the dataset
-python -m scripts.make_configs --dataset data/lift2d.hdf5          # -> configs/lift2d, runs/lift2d
+# 1. Convert demos to robomimic hdf5 (episodes shorter than 70 steps are skipped) and split train/valid
+python -m scripts.zarr_to_robomimic -i data/${TASK}.zarr -o data/${TASK}.hdf5
+python -m robomimic.scripts.split_train_val --dataset data/${TASK}.hdf5 --ratio 0.1
+
+# 2. Generate the config
+python -m scripts.make_configs --dataset data/${TASK}.hdf5 --algos ${POLICY} --seeds ${SEED}
 
 # 3. Train
-python -m robomimic.scripts.train --config configs/lift2d/diffusion_policy_image_seed1.json
+python -m robomimic.scripts.train --config configs/${TASK}/${POLICY}_${OBS}_seed${SEED}.json
 
-# 4. Evaluate every checkpoint on 50 held-out seeds and print a summary table
-python -m scripts.eval_policy --run runs/lift2d --summary --episodes 50
+# 4. Evaluate every checkpoint on 50 held-out seeds
+python -m scripts.eval_policy --run $(ls -d runs/${TASK}/${TASK}_${POLICY}_${OBS}_seed${SEED}/* | tail -1) --episodes 50
+```
 
-For Stack2D, record with `python -m envs2d.stack2d -o data/stack2d.zarr` and run the same steps with `stack2d` in place of `lift2d`; configs and runs then go to `configs/stack2d` and `runs/stack2d`.
+To train and evaluate several policies at once on GPUs 0 and 1, generate their configs (e.g. `--algos diffusion_policy,bc_rnn --seeds 1,2,3`) and run:
+
+```bash
+mkdir -p logs/train
+nohup bash scripts/train_queue.sh configs/${TASK} 0,1 > logs/train/${TASK}.queue.log 2>&1 &
 ```
 
 Training runs `--num-epochs` × 100 gradient steps (default 300 → 30k steps). robomimic's built-in rollouts are disabled, so `scripts/eval_policy.py` evaluates checkpoints in the Gymnasium env instead.
@@ -209,16 +219,16 @@ Training runs `--num-epochs` × 100 gradient steps (default 300 → 30k steps). 
 
 ### Results
 
-Success rate (%) on 50 held-out seeds, mean ± std over training seeds 1, 2 and 3. Policies are trained on 26 teleoperated demos (24 train, 2 validation) and predict the gripper's displacement in meters plus a binary grip. Each run trains for 300 epochs (30k gradient steps) and is evaluated every 25 epochs. *Best* is each seed's best checkpoint; *last* is epoch 300.
+Success rate (%) on 50 held-out seeds, mean ± std over training seeds 1, 2 and 3. Policies are trained on 39 teleoperated demos (32 train, 7 validation) and predict the gripper's displacement in meters plus a binary grip. An episode succeeds when the block stays lifted for 30 consecutive steps within 400 steps. Each run trains for 300 epochs (30k gradient steps) and is evaluated every 25 epochs. *Best* is each seed's best checkpoint; *last* is epoch 300.
 
 | Policy | Low-dim best | Low-dim last | Image best | Image last |
 |---|---|---|---|---|
-| Diffusion Policy (U-Net) | 72 ± 0 | 69 ± 2 | 98 ± 2 | 93 ± 1 |
-| BC-RNN (GMM) | 65 ± 34 | 64 ± 35 | 53 ± 4 | 5 ± 8 |
-| BC-Transformer (GMM) | 99 ± 1 | 65 ± 46 | 95 ± 3 | 66 ± 32 |
-| BC-GMM | 27 ± 12 | 9 ± 2 | 5 ± 8 | 0 ± 0 |
-| BC-VAE | 0 ± 0 | 0 ± 0 | 0 ± 0 | 0 ± 0 |
-| BC (MLP) | 3 ± 1 | 0 ± 0 | 7 ± 4 | 1 ± 1 |
+| Diffusion Policy (U-Net) | 82 ± 0 | 78 ± 2 | 100 ± 0 | 100 ± 0 |
+| BC-RNN (GMM) | 33 ± 9 | 31 ± 8 | 20 ± 4 | 8 ± 11 |
+| BC-Transformer (GMM) | 96 ± 3 | 83 ± 3 | 95 ± 3 | 75 ± 12 |
+| BC-GMM | 65 ± 20 | 13 ± 6 | 17 ± 25 | 0 ± 0 |
+| BC-VAE | 0 ± 0 | 0 ± 0 | 1 ± 2 | 0 ± 0 |
+| BC (MLP) | 1 ± 1 | 0 ± 0 | 0 ± 0 | 0 ± 0 |
 
 
 Learning curves, per-checkpoint numbers and rollout videos are on the [project site](https://sakshi79.github.io/robomimic2d-site/).
@@ -251,8 +261,10 @@ envs2d/
 └── pymunk_override.py    # Pymunk rendering utilities
 scripts/
 ├── zarr_to_robomimic.py  # zarr replay buffer → robomimic hdf5 (any task)
-├── make_configs.py       # robomimic configs for each policy × observation type (task read from the dataset).
-└── eval_policy.py        # Gymnasium rollouts on held-out seeds, success-rate table
+├── make_configs.py       # robomimic configs for each policy × observation type (task read from the dataset)
+├── train_queue.sh        # trains and evaluates every config on one or more GPUs within resource limits
+├── eval_policy.py        # Gymnasium rollouts on held-out seeds, success-rate table
+└── export_site.py        # results, observation frames and rollout videos for the project site
 ```
 
 ## Roadmap
