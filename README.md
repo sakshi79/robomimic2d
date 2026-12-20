@@ -152,7 +152,7 @@ class MyTaskEnv(Env2DBase):
         ...
 ```
 If the task's static geometry changes per episode (like Stack2D's slot), also set `TASK_STATE_DIM` and implement `_get_task_state()` / `_set_task_state()`. That state is saved in `get_state()`, restored by `reset_to()`, returned as `info["task_state"]`, and exposed to robomimic as the `task` observation.
-Then register it in `robomimic2d/__init__.py` and add a `__main__.py` that calls `robomimic2d.core.demo.main(env_id="MyTask-v0")`.
+Then register it in `robomimic2d/__init__.py` and add a `__main__.py` that calls `robomimic2d.core.demo.main(env_id="MyTask")`.
 
 ### Replay Buffer
 
@@ -223,7 +223,12 @@ nohup robomimic2d-queue configs/${TASK} 0,1 > logs/train/${TASK}.queue.log 2>&1 
 
 Training runs `--num-epochs` × 100 gradient steps (default 300 → 30k steps). `robomimic2d-eval` evaluates checkpoints with the protocol below. robomimic's own rollouts during training are off by default; `robomimic2d-configs --rollout-every N` turns them on.
 
-**Evaluation protocol:** evaluation seeds start at 100000, so they never overlap the demo layouts (seeds 0…N−1). An episode succeeds when `terminated` is True, meaning the task's success condition held for `success_hold_steps`; it fails when truncated at `max_episode_steps`. We report the best success rate across checkpoints and the success rate at the final checkpoint. Per-checkpoint results are saved to `eval.json` in each run directory. Add `--render` to watch rollouts.
+**Evaluation protocol:** evaluation seeds start at 100000, so they never overlap the demo layouts (seeds 0…N−1). An episode succeeds when `terminated` is True, meaning the task's success condition held for `success_hold_steps`; it fails when truncated at `max_episode_steps`. We report the best success rate across checkpoints and the success rate at the final checkpoint. Per-checkpoint results are saved to `eval.json` in each run directory. 
+To watch rollouts in a window without saving any results, add `--render`:
+
+```bash
+robomimic2d-eval --run $(ls -d runs/${TASK}/${TASK}_${POLICY}_${OBS}_seed${SEED}/* | tail -1) --render --episodes 5
+```
 
 **Logging:** as in Diffusion Policy, each run logs to one wandb run (project `robomimic2d`, grouped across seeds): robomimic logs training curves, and `eval_policy.py` adds `test/mean_score` per checkpoint plus rollout videos. The same metrics go offline to `logs.json.txt` (one JSON object per epoch) and `videos/` in the run directory. Runs trained without wandb can be backfilled from their TensorBoard logs with `robomimic2d-sync-wandb --run runs/lift2d`.
 

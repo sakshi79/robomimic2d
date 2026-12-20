@@ -4,7 +4,7 @@ Usage:
     robomimic2d-eval --run runs/lift2d/lift2d_diffusion_policy_image/<timestamp>
     robomimic2d-eval --run runs/lift2d --summary        # every *_seed* run under runs/lift2d
 
-Results go to eval.json, logs.json.txt, videos/ and the run's wandb run (see scripts/sync_wandb.py).
+Results go to eval.json, logs.json.txt, videos/ and the run's wandb run (see scripts/sync_wandb.py); --render writes nothing.
 """
 import glob
 import json
@@ -51,7 +51,7 @@ def rollout(policy, env, seed, frame_stack, obs_keys, render, video_path=None):
         env_action = to_env_action(act, info["pos_agent"], px_per_m)
         obs, reward, terminated, truncated, info = env.step(env_action)
         if render:
-            env.render_frame("human")
+            env.unwrapped.render_frame("human")
         if video_path:
             frames.append(frame_of(obs))
         history.append(make_obs(obs, info, obs_keys, env.unwrapped.cfg.px_per_m))
@@ -94,13 +94,15 @@ def eval_checkpoint(ckpt, n_episodes, render, device, ddim_steps=None, video_dir
 
 
 def eval_run(run_dir, n_episodes, render, device, ddim_steps=None, log_wandb=True, n_videos=4):
+    """Evaluate every checkpoint in run_dir. With render, rollouts are only shown and printed: nothing is written or logged."""
     ckpts = sorted(glob.glob(os.path.join(run_dir, "models", "*.pth")), key=epoch_of)
     if not ckpts:
         ckpts = [os.path.join(run_dir, "last.pth")]
     prefix = test_prefix(ddim_steps)
-    video_dir = os.path.join(run_dir, "videos", prefix)
-    os.makedirs(video_dir, exist_ok=True)
-    run = init_wandb(run_dir) if log_wandb else None
+    video_dir = None if render else os.path.join(run_dir, "videos", prefix)
+    if video_dir:
+        os.makedirs(video_dir, exist_ok=True)
+    run = init_wandb(run_dir) if log_wandb and not render else None
     per_ckpt = {}
     for ckpt in ckpts:
         r, videos = eval_checkpoint(ckpt, n_episodes, render, device, ddim_steps, video_dir, n_videos)
@@ -111,6 +113,8 @@ def eval_run(run_dir, n_episodes, render, device, ddim_steps=None, log_wandb=Tru
                      **{f"{prefix}/sim_video_{s}": wandb.Video(p) for s, p in videos.items()}})
     rates = [r["success_rate"] for r in per_ckpt.values()]
     summary = {"run": run_dir, "n_episodes": n_episodes, "ddim_steps": ddim_steps, "max": max(rates), "last": rates[-1], "per_ckpt": per_ckpt}
+    if render:
+        return summary
     with open(os.path.join(run_dir, f"eval_ddim{ddim_steps}.json" if ddim_steps else "eval.json"), "w") as f:
         json.dump(summary, f, indent=2)
     write_json_log(run_dir)
@@ -124,7 +128,7 @@ def eval_run(run_dir, n_episodes, render, device, ddim_steps=None, log_wandb=Tru
 @click.option("--run", "run_path", required=True, help="a run dir (contains models/), or a parent dir with --summary")
 @click.option("--episodes", "n_episodes", default=300, type=int, show_default=True)
 @click.option("--summary", is_flag=True, help="evaluate every run under --run and print a table")
-@click.option("--render", is_flag=True, help="show rollouts in a window")
+@click.option("--render", is_flag=True, help="show rollouts in a window; nothing is written or logged")
 @click.option("--ddim-steps", default=None, type=int, help="Diffusion Policy only: sample with DDIM using this many steps")
 @click.option("--videos", "n_videos", default=4, type=int, show_default=True, help="episodes per checkpoint saved as mp4")
 @click.option("--no-wandb", is_flag=True, help="don't log to wandb (eval.json, logs.json.txt and videos are still written)")
