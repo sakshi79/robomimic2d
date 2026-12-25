@@ -36,8 +36,14 @@ def main(env_id="Lift2D"):
 @click.option("-o", "--output", default=None, required=False, help="Path to zarr replay buffer. Omit to run without recording.")
 @click.option("--render-size", default=96, type=int, show_default=True)
 @click.option("--window", default=512, type=int, show_default=True)
-def _cli(env_id, output, render_size, window):
-    env = gym.make(env_id, render_size=render_size, window_size=window, render_action=True).unwrapped
+@click.option("--config", "config_path", default=None,
+              help="JSON of config overrides (e.g. a generated config); its values take precedence over --render-size / --window")
+def _cli(env_id, output, render_size, window, config_path):
+    kwargs = dict(render_size=render_size, window_size=window, render_action=True)
+    if config_path is not None:
+        with open(config_path) as f:
+            kwargs.update(json.load(f))
+    env = gym.make(env_id, **kwargs).unwrapped
     clock = pygame.time.Clock()
     _print_help(env_id)
 
@@ -108,3 +114,7 @@ def _cli(env_id, output, render_size, window):
                 print("Retrying episode...")
     finally:
         env.close()
+
+
+if __name__ == "__main__":
+    _cli()
